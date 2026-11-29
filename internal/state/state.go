@@ -1,6 +1,8 @@
 // Package state owns ~/.local/state/werft: the paths of what werft writes
-// there, and the locks. The global lock serializes what changes the set of
-// leases and stock versions; a domain lock serializes the runs on one build VM.
+// there, and the locks. The global lock serializes lease admission, extend,
+// reap, seal and prune, and the creation of the werft key. release takes it
+// only for its reap pass. It is never held for a disk copy or a boot. A domain
+// lock serializes the runs on one build VM.
 package state
 
 import (

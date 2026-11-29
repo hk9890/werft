@@ -544,7 +544,8 @@ func metadata(l Lease, prefix string) string {
 // key for user: over vsock for every user through systemd-ssh-generator,
 // and over TCP in the authorized_keys of user. systemd-tmpfiles appends it
 // there from werft.ssh.authorized_keys, which its service imports only with
-// the drop-in.
+// the drop-in. Known limits: the key line is appended again at each boot, and
+// the home of user is assumed to be /home/<user>.
 func credentials(hostname, user, pub string) []domxml.Credential {
 	home := "/home/" + user
 	tmpfiles := fmt.Sprintf("d %[1]s/.ssh 0700 %[2]s %[2]s -\nf %[1]s/.ssh/authorized_keys 0600 %[2]s %[2]s -\nw+^ %[1]s/.ssh/authorized_keys - - - - werft.ssh.authorized_keys\n", home, user)
@@ -561,7 +562,9 @@ func credentials(hostname, user, pub string) []domxml.Credential {
 // tcpCredentials are the credentials of a systemd 255 guest, which reads
 // system.machine_id and imports tmpfiles.extra, and ignores system.hostname
 // and unit drop-ins. The tmpfiles lines carry the hostname and the lease key
-// inline.
+// inline. Known limits: /etc/hosts and authorized_keys get a new line at each
+// boot, and a name set with hostnamectl does not stay in the kernel after a
+// reboot.
 func tcpCredentials(hostname, user, pub string) []domxml.Credential {
 	encode := base64.StdEncoding.EncodeToString
 	home := "/home/" + user
@@ -593,6 +596,8 @@ var newID = func() string {
 	return string(b)
 }
 
+// newMachineID is a machine-id of the lease's own: guests with one machine-id
+// send one DHCP DUID and get one IP.
 func newMachineID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)

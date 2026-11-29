@@ -32,7 +32,6 @@ internal/livetest/         helpers for live tests (build tag live)
 scripts/release-notes      prints a CHANGELOG.md section as the release text
 scripts/third-party-licenses  prints THIRD_PARTY_LICENSES
 examples/recipe.toml       an example provision recipe
-docs/user-guide/           what a user sees, indexed by task
 ```
 
 Where werft keeps state: [user-guide/configuration.md](user-guide/configuration.md#where-werft-keeps-state).

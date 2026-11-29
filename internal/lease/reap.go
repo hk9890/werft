@@ -179,7 +179,8 @@ func withState(e Env, l Lease) (Lease, error) {
 // domain goes first. While libvirt still lists the address in the file, the
 // newest lease of that NIC counts, so another NIC does not take the lease
 // over. A domain that is no lease of this state directory, or that has no
-// ssh_config yet, stays as it is.
+// ssh_config yet, stays as it is. A guest that takes a second lease during
+// boot is not handled: seal and lease keep trying the first one.
 func Readdress(e Env, domain, addr string) error {
 	if !namePattern(e.Prefix).MatchString(domain) {
 		return nil
