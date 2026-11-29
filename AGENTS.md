@@ -16,6 +16,10 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 
 **MUST read [docs/user-guide/README.md](docs/user-guide/README.md) and the page it names for the topic before adding a command or changing what a user sees.** It owns what werft promises its user, and what werft is not.
 
+### Agent-visible changes
+
+**MUST read [docs/REVIEWING.md](docs/REVIEWING.md#agent-contract) before changing a command, a flag, an exit code, JSON output, or `cmd/werft/guide.txt`.** It owns the agent contract, and the changes that need a release of the `werft` plugin.
+
 ### Changing a decided design
 
 **MUST read the records in [docs/decisions/](docs/decisions/) that bear on the change before editing `cmd/`, `internal/`, `go.mod`, `.mise.toml`, or `.goreleaser.yaml`.** Each holds a decision in force, and a change against one is the user's call — name the record and ask.

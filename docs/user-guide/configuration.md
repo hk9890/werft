@@ -33,7 +33,8 @@ also the disk password of an encrypted guest.
 | `lease` of an encrypted image | none: the stock image records the keyring item and the `pass` entry at the seal |
 | `lease --desktop` of another image | the one `config.toml` gives the image |
 
-The image is the name of the build VM without `-full`. To let an agent lease an encrypted image, name
+The image is the name of the build VM without `-full`. `start` of a lease VM reads only the top-level
+`recipe`, because `[recipes]` does not name lease VMs. To let an agent lease an encrypted image, name
 a keyring item or a `pass` entry before you seal it.
 
 werft types a disk password with the keys of a US keyboard, so it refuses a password with another

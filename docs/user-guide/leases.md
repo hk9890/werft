@@ -70,7 +70,9 @@ werft reap                                   # release expired leases and orphan
   lease directory, or the reverse.
 - A second release of the same id succeeds.
 - A lease that does not run has no address. `werft start` of a lease VM writes its new address to
-  the lease `ssh_config`.
+  the lease `ssh_config`. The file keeps the old address when you start the VM in another tool, or
+  when the VM takes no new DHCP address within 60 seconds. Run `werft start` of the running VM again
+  to repair it.
 
 ## Capacity
 

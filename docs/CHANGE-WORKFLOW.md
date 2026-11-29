@@ -44,9 +44,10 @@ Call the Skill tool with `commit-commands:commit-push-pr` for the standard flow.
 3. Merge with `gh pr merge --merge`. The history keeps merge commits; use no squash and no rebase.
    Do not add `--delete-branch` from a worktree: it switches to `main`, which the main checkout
    holds.
-4. Leave and remove the worktree with `ExitWorktree`, `action: "remove"`, `discard_changes: true`.
-   Without the flag it refuses after the merge, because the branch holds commits that the start
-   commit of the session lacks.
+4. Check that nothing is lost: `git status --short` prints nothing, and `git rev-parse HEAD` prints
+   what `gh pr view <pr> --json headRefOid -q .headRefOid` prints. Then leave and remove the worktree
+   with `ExitWorktree`, `action: "remove"`, `discard_changes: true`. Without the flag it refuses after
+   the merge, because the branch holds commits that the start commit of the session lacks.
 5. Run `git pull --ff-only` in the main checkout, then `git push origin --delete <branch>`.
 
 ## Session close

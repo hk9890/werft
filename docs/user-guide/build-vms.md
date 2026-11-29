@@ -30,17 +30,25 @@ werft snapshots ubuntu-26-04                 # list them; also works while the V
 werft reset ubuntu-26-04 mine                # roll back; asks first
 ```
 
-`snapshot` and `reset` refuse a running VM; stop it first. They also refuse a VM whose UEFI
-variables are raw, or with a disk that is not qcow2, because a reset point would miss a half.
+`snapshot` and `reset` refuse a running VM; stop it first. They also refuse these VMs, because a
+reset point would miss a half:
 
-### A VM of the older tool `vm`
+- A VM with UEFI variables in raw format, as virt-manager can make it. Run
+  [`werft migrate`](#migrate) once.
+- A VM with a disk that is not qcow2. Convert the disk to qcow2; `werft migrate` refuses it too.
 
-`werft migrate` moves a build VM that the older bash tool `vm` managed to werft reset points. Run
-it once per VM; it asks first.
+### Migrate
+
+`werft migrate` converts the UEFI variables of a shut-off VM to qcow2. Run it once per VM that has
+them in raw format; it asks first.
 
 ```sh
 werft migrate ubuntu-26-04
 ```
+
+A VM without labels of the older bash tool `vm` keeps its current state and gets no reset point. Take
+one with `werft prepare` or `werft snapshot`. On a VM that `vm` managed, migrate also moves its
+labels, and **the VM goes back to the kept label and loses what it wrote since**:
 
 - It keeps `provision-base`, or `clean` on a `-full` VM, as a reset point. Without that label, it
   keeps `clean-install`.
@@ -64,8 +72,9 @@ werft provision --key /media/$USER/BACKUP ubuntu-26-04  # the key stick at anoth
   encrypted disk. It says what to do.
 - `provision` checks its inputs and asks every question before it reads a secret or changes
   anything. After that it needs you only when the recipe does, such as for a secret that is typed.
-- A temporary change that a step makes in the VM, such as passwordless sudo or autologin, is removed
-  on success and on failure.
+- werft removes a temporary change that a step makes in the VM, such as passwordless sudo or autologin,
+  on success and on failure. A VM that is off or does not answer on SSH keeps the change; werft then
+  prints a warning or fails, and says what is left.
 - A run that fails leaves the VM running and prints the SSH command and the path of the log.
 
 ## Stock images
@@ -83,8 +92,8 @@ werft images --prune                         # delete the old versions that no l
 - `seal` needs a VM with one writable disk and UEFI firmware.
 - `seal` needs a guest with systemd 255 or later. `werft prepare` and the `detect-guest` step record
   the version, so `seal` can refuse an older guest before it changes anything. When a seal of a reset
-  point without that record times out at the login, the error tells you to run
-  `werft prepare <vm>` and take the reset point again.
+  point without that record times out at the login, run `werft prepare <vm>`, or on a
+  `-full` build VM `werft provision <vm>` with a `detect-guest` step, and seal again.
 - At systemd 255, `seal` logs in over the network: the guest must get DHCP on a new MAC address and
   allow root login with a key. Its user must have the home `/home/<user>` and the primary group
   `<user>`.

@@ -490,7 +490,8 @@ func (s *Seal) script(e Env) string {
 }
 
 // rootAddr is where the seal logs in: the vsock CID, or on a systemd 255
-// guest the IPv4 DHCP lease of its new MAC.
+// guest the IPv4 DHCP lease of its new MAC. Known limit: it keeps the first
+// DHCP lease of a guest that takes a second one during boot.
 func (s *Seal) rootAddr(e Env, r *pipeline.Run, name string) (guest.Addr, error) {
 	if !s.tcp {
 		cid, err := vsockCID(e.H, name)

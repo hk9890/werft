@@ -478,7 +478,8 @@ func committed(h virt.Hypervisor) (uint64, error) {
 }
 
 // address is vsock/<cid> when the guest has SSH over AF_VSOCK, else the IPv4
-// DHCP lease of its MAC.
+// DHCP lease of its MAC. Known limit: a lease or seal keeps trying the first
+// DHCP lease of a guest that takes a second one during boot.
 func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error) {
 	if systemd >= guest.VsockSystemd {
 		cid, _ := virt.DomainAddresses(e.H, domain)

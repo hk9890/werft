@@ -4,8 +4,8 @@ A recipe is a TOML file that lists the steps of `werft provision`. You own it an
 names. [examples/recipe.toml](../../examples/recipe.toml) is a small complete one.
 
 Paths are relative to the recipe, and `~/` is your home directory. Pass a recipe with `--recipe`, or
-name it in [`config.toml`](configuration.md#configtoml). werft checks the whole recipe before any
-step runs: an unknown key, a missing file or a wrong order fails at once.
+name it in [`config.toml`](configuration.md#configtoml). Before any step runs, werft checks the keys,
+the files and the order rules that [Steps](#steps) marks as checked.
 
 ```toml
 [guest_password]              # keyring item, else pass entry, else the prompt at the terminal
@@ -58,7 +58,7 @@ werft uses the first line of the item or entry.
 | `unlock-keyring` | | Unlocks the default keyring with the guest password; needs `upload` |
 | `sudo-grant` | | Grants passwordless sudo until the cleanup |
 | `usb-passthrough` | `label` (required) | Hands the USB stick with this mount label to the guest until the cleanup. Leave the stick mounted on the host, with no program using it. `provision --key <mount>` names another mount point |
-| `pinentry` | `secret` (required) | Answers GPG passphrase prompts in the guest with a secret until the cleanup |
+| `pinentry` | `secret` (required) | Answers GPG passphrase prompts in the guest with a secret until the cleanup; needs `upload` |
 | `run` | `command` (required), `secret` | Runs a command in the guest directory, with the secret on stdin |
 | `checks` | `dir` (required), `command` (default `run.sh`) | Copies a host directory into the guest and runs its script with `bash`. A script that fails gives `checks_failed` |
 | `reboot` | | Powers off from inside the guest, boots it again and waits for SSH |
@@ -72,12 +72,21 @@ The cleanup of a step runs at the end of the run, also after a failure; only the
 for a successful run. `undo` names an earlier `viewer`, `autologin`, `sudo-grant`,
 `usb-passthrough` or `pinentry` step by its `id`.
 
-Order rules:
+Order rules that werft checks before any step runs:
 
 - `family` needs a `detect-guest` step before it.
-- `clone` needs the VM off: put `poweroff` before it. A recipe has one `clone`.
+- A recipe has one `clone`.
 - `generalize` needs a `clone` step before it.
 - `undo` needs the step it names before it.
+
+Order rules that werft does not check:
+
+- `undo` every `sudo-grant`, `autologin`, `usb-passthrough` and `pinentry` step while the VM still
+  runs, before `poweroff`. A cleanup needs a running VM. Without the `undo`, the clone holds the
+  change, and the run fails at its end.
+- `clone` needs the VM off: put `poweroff` before it.
+- `unlock-keyring` and `pinentry` need an `upload` since the last boot. A boot or a `reboot` empties
+  the guest directory.
 
 Under classic sudo (Omarchy, Ubuntu 24.04) `sudo-grant` covers `sudo -v` too. Under sudo-rs (Ubuntu
 26.04) `sudo -v` still asks.
