@@ -83,7 +83,14 @@ mise run release:snapshot    # archives into dist/, publishes nothing, skips sig
    diff <(gh release view vX.Y.Z --json body -q .body) <(scripts/release-notes vX.Y.Z; echo)
    ```
 
-   Output of the `diff` is a defect in the release workflow; fix it there, as below.
+   When the body differs, set it from the section. This needs no new dispatch, and does not move the
+   tag. When nobody edited the section or the body since the tag, the workflow has a defect: fix it
+   for the next release.
+
+   ```bash
+   scripts/release-notes vX.Y.Z > /tmp/werft-notes-vX.Y.Z.md &&
+     gh release edit vX.Y.Z --notes-file /tmp/werft-notes-vX.Y.Z.md
+   ```
 
 **Dispatch on the tag, not on `main`.** `workflow_dispatch` reads the workflow from the ref it
 runs on, and GoReleaser needs the checked-out commit to be the tagged one. To fix the release
