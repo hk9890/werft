@@ -1,5 +1,5 @@
 // Package failure gives an error the kind that decides the exit code of a
-// command (docs/DESIGN.md, "Agent interface").
+// command (exitCodes in cmd/werft/cli.go).
 package failure
 
 import (

@@ -1,5 +1,6 @@
 // Package state owns ~/.local/state/werft: the paths of what werft writes
-// there, and the locks of docs/DESIGN.md, "Concurrency and locking".
+// there, and the locks. The global lock serializes what changes the set of
+// leases and stock versions; a domain lock serializes the runs on one build VM.
 package state
 
 import (

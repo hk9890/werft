@@ -1,7 +1,8 @@
 # Overview
 
-werft is one Go binary: entry point in `cmd/werft`, all policy in `internal/`. The role of each
-package and the port-and-adapter shape are in [DESIGN.md, "Packages"](DESIGN.md#packages).
+werft is one Go binary: entry point in `cmd/werft`, all policy in `internal/`. libvirt and SSH sit
+behind interfaces (`virt.Hypervisor`, `guest.Shell`), so the policy packages run against fakes. The
+package comment and the doc comments of each package say how its mechanics work and why.
 
 ## Structure
 
@@ -14,7 +15,7 @@ internal/domxml/           read, build and edit domain XML (libvirtxml)
 internal/lifecycle/        list, start, stop
 internal/resetpoint/       snapshot, snapshots, reset, migrate, raw-NVRAM guard
 internal/image/            seal and the stock image records (images.toml)
-internal/lease/            lease and release
+internal/lease/            lease, release, extend, reap
 internal/pipeline/         step runner for prepare and provision
 internal/steps/            built-in steps and their assembly
 internal/recipe/           recipe TOML load and validation
@@ -31,9 +32,10 @@ internal/livetest/         helpers for live tests (build tag live)
 scripts/release-notes      prints a CHANGELOG.md section as the release text
 scripts/third-party-licenses  prints THIRD_PARTY_LICENSES
 examples/recipe.toml       an example provision recipe
+docs/user-guide/           what a user sees, indexed by task
 ```
 
-Where werft keeps state on disk and in libvirt: [DESIGN.md, "Where state lives"](DESIGN.md#where-state-lives).
+Where werft keeps state: [user-guide/configuration.md](user-guide/configuration.md#where-werft-keeps-state).
 
 ## Finding things
 

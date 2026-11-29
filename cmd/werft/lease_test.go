@@ -48,7 +48,7 @@ func TestLeaseArguments(t *testing.T) {
 	}
 }
 
-// TestLeaseText: the text output names what PRODUCT.md promises, and ends
+// TestLeaseText: the text output names every field of the lease, and ends
 // with the ssh command alone.
 func TestLeaseText(t *testing.T) {
 	created := time.Date(2026, 11, 3, 10, 0, 0, 0, time.Local)
@@ -239,8 +239,7 @@ func setClock(t *testing.T, now time.Time) {
 }
 
 // TestLeasesReapsFirst: werft leases releases an expired lease before it
-// lists, and lists what PRODUCT.md promises of the leases that stay. A
-// shut-off lease has no address.
+// lists the leases that stay. A shut-off lease has no address.
 func TestLeasesReapsFirst(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	lh := newLifecycleHost(t)

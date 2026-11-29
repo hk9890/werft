@@ -1,6 +1,5 @@
 // Package resetpoint takes and restores the reset points of a build VM:
-// native libvirt snapshots of the shut-off domain, disk and NVRAM together
-// (docs/DESIGN.md, "Reset points").
+// native libvirt snapshots of the shut-off domain, disk and NVRAM together.
 package resetpoint
 
 import (

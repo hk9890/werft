@@ -1,5 +1,5 @@
 // Package recipe loads and validates a provision recipe: a TOML file that
-// lists the provision steps and their parameters (docs/DESIGN.md, "Recipe").
+// lists the provision steps and their parameters (docs/user-guide/recipes.md).
 // Paths in it resolve relative to the recipe file. Every error comes before
 // any step runs.
 package recipe

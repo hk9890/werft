@@ -23,7 +23,7 @@ an agent does the work.
 
 ## Where things live
 
-- Using werft: [README.md](README.md)
+- Using werft: [docs/user-guide/](docs/user-guide/README.md)
 - Finding your way around the source: [docs/OVERVIEW.md](docs/OVERVIEW.md)
 - Cutting a release: [docs/RELEASING.md](docs/RELEASING.md)
 - Reporting a vulnerability: [SECURITY.md](SECURITY.md)

@@ -1,5 +1,5 @@
 // Package steps holds the built-in steps of prepare and provision
-// (docs/DESIGN.md, "Built-in steps"), and the fixed step list of prepare.
+// (docs/user-guide/recipes.md), and the fixed step list of prepare.
 package steps
 
 import (

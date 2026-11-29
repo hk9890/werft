@@ -1,5 +1,5 @@
 // Package lease gives out and takes back disposable VMs: a domain on a thin
-// overlay of a stock image (docs/DESIGN.md, "Lease lifecycle").
+// overlay of a stock image.
 package lease
 
 import (
@@ -430,7 +430,9 @@ func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 
 // committed is the configured memory of every domain that is not shut off,
 // and of every lease domain in any state: a lease that is defined but not
-// started yet takes its memory when it starts. A domain that goes during the
+// started yet takes its memory when it starts. The free memory of the host
+// does not count: it changes with the page cache, and a guest that has not
+// touched its memory yet does not lower it. A domain that goes during the
 // count holds nothing.
 func committed(h virt.Hypervisor) (uint64, error) {
 	domains, err := h.Domains()

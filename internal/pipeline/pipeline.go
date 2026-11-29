@@ -1,12 +1,11 @@
-// Package pipeline runs the steps of prepare and provision (docs/DESIGN.md,
-// "Provision pipeline"). Every step's check runs before the first question,
-// so a failed check costs no answer. Without a terminal, one error names
-// every question and prompt-only secret before any is asked or read. Every
-// question comes before the first
-// secret, and every secret before the first destructive action. SIGINT and SIGTERM are caught only after
-// that, so they end a prompt as they always do. A step's cleanup is pushed
-// before the step runs, and the stack is popped in reverse on success, on
-// failure and on SIGINT.
+// Package pipeline runs the steps of prepare and provision. Every step's
+// check runs before the first question, so a failed check costs no answer.
+// Without a terminal, one error names every question and prompt-only secret
+// before any is asked or read. Every question comes before the first secret,
+// and every secret before the first destructive action. SIGINT and SIGTERM
+// are caught only after that, so they end a prompt as they always do. A
+// step's cleanup is pushed before the step runs, and the stack is popped in
+// reverse on success, on failure and on SIGINT.
 package pipeline
 
 import (

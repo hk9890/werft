@@ -14,8 +14,8 @@ import (
 	"github.com/hk9890/werft/internal/virt"
 )
 
-// Migration moves a build VM from the reset points of vm to native ones
-// (docs/DESIGN.md, "One-time migration"). A reset point of vm is a qemu-img
+// Migration moves a build VM from the reset points of vm to native ones.
+// A reset point of vm, the bash tool werft replaced, is a qemu-img
 // snapshot in the first disk plus a copy of the raw NVRAM named
 // <nvram>.<label>.bak. werft reaches both without root: libvirt takes the
 // qemu-img snapshot as its own when werft redefines its metadata, and the

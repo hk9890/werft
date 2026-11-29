@@ -2,7 +2,8 @@
 
 werft has no metrics and no service. The evidence of a past run is in the provision log, the
 state directory, libvirt, and the guest consoles. Where each file lives is in
-[DESIGN.md, "Where state lives"](DESIGN.md#where-state-lives); this file says how to read it.
+[user-guide/configuration.md](user-guide/configuration.md#where-werft-keeps-state); this file says
+how to read it.
 
 Every command below only reads. A command that changes a domain follows
 [RUNNING.md, "What is safe on this host"](RUNNING.md#what-is-safe-on-this-host).
@@ -46,7 +47,7 @@ Use `virsh -r` (read-only connection) for what `werft` does not show:
 
 ```
 virsh -r -c qemu:///system domstate <domain> --reason
-virsh -r -c qemu:///system dumpxml <domain>          # disks, NVRAM, vsock CID, description (LUKS marker, systemd line)
+virsh -r -c qemu:///system dumpxml <domain>          # disks, NVRAM, vsock CID, description (LUKS marker, systemd line), lease metadata
 virsh -r -c qemu:///system snapshot-list <domain>
 virsh -r -c qemu:///system snapshot-dumpxml <domain> <label>   # the definition a reset point holds
 virsh -r -c qemu:///system net-dhcp-leases default
@@ -87,10 +88,9 @@ When the lease failed by itself, werft saves the screen of the domain before the
 
 - Get the path from the error: `its last screen is in <path>` (`error.message` under `--json`).
   When the screenshot failed, the error says `no last screen saved:` and why.
-- The file is `~/.local/state/werft/evidence/<YYYYmmdd-HHMMSS>-<domain>.png`, `.ppm` when QEMU
-  gives PPM, `.bin` for an unknown image type. The time is UTC. List them, newest first: `ls -r ~/.local/state/werft/evidence/`.
-- werft keeps the 10 newest files (`lease.KeepEvidence`) and deletes the older ones at each save.
-  Copy a file elsewhere to keep it.
+- The file name starts with the UTC time. List the screens, newest first:
+  `ls -r ~/.local/state/werft/evidence/`.
+- werft keeps only the newest files (`lease.KeepEvidence`). Copy a file elsewhere to keep it.
 - A lease that failed before its domain started has no screen, and its error names none.
 - A lease stopped by SIGINT (Ctrl-C) has no screen, and its error names none.
 

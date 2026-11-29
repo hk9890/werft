@@ -12,7 +12,7 @@ import (
 	"github.com/hk9890/werft/internal/virt"
 )
 
-// The reset-point design (docs/DESIGN.md, "Reset points") rests on one claim:
+// The reset points of internal/resetpoint rest on one claim:
 // a libvirt internal snapshot of a shut-off UEFI domain whose NVRAM is qcow2
 // restores the firmware variables together with the disk. This test proves it
 // on a scratch domain, with the same overlay, credential and vsock mechanics a

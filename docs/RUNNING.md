@@ -2,7 +2,7 @@
 
 How an agent builds werft and drives it by hand to reproduce a bug or verify a change. For the
 automated suites see [TESTING.md](TESTING.md); for the commands and their flags see
-[README.md](../README.md) and `werft help <command>`.
+[user-guide/](user-guide/README.md) and `werft help <command>`.
 
 Call the Skill tool with `run` for the generic launch-and-drive flow. **Local delta:** everything
 below; where it conflicts with the `run` flow, this file wins.
@@ -21,7 +21,7 @@ says, then check the build:
 - `mise run werft -- <command>` builds from the current source, then runs it in your shell's
   directory. Its stdout is the same as that of `./bin/werft`; mise writes its own line to stderr.
 - Add `--json` to parse a result: one JSON document on stdout, progress and logs on stderr.
-- Read the exit code; the codes and the error document are in [DESIGN.md](DESIGN.md), "Agent interface".
+- Read the exit code; `./bin/werft guide` ends with the codes and the error document.
 - Pass `--yes` to every command that asks. Without a terminal, the command fails with
   `needs_confirmation`.
 - Expect `secret_unavailable` from `provision` and `prepare` when a prompt-only secret needs the
@@ -34,12 +34,12 @@ The host is the user's workstation. Its build VMs are every domain not named `we
 
 - Run `list`, `snapshots`, `help` and `version` at any time. They change nothing.
 - `lease`, `leases`, `extend`, `release`, `reap` and `images --prune` first release the expired
-  leases and the orphans of the state directory they run with
-  ([DESIGN.md, "Lease lifecycle"](DESIGN.md#lease-lifecycle)). With your real state directory they
-  can release a lease of another agent that expired; run them with an isolated state directory
+  leases and the orphans of the state directory they run with (`Reap` in
+  `internal/lease/reap.go`). With your real state directory they can release a lease of another
+  agent that expired; run them with an isolated state directory
   ([Isolate config and state](#isolate-config-and-state)).
-- Run `start`, `stop`, `snapshot`, `reset`, `migrate`, `prepare` and `provision` only on a domain
-  named `werft-test-*`.
+- Run `start`, `stop`, `snapshot`, `reset`, `migrate`, `prepare`, `provision` and `seal` only on a
+  domain named `werft-test-*`.
 - Run `images --prune` only with an isolated state directory. With your real one it deletes the
   user's old stock versions.
 - Run a write command on a build VM only when the user is present and asked for that run.
@@ -72,7 +72,15 @@ scratch run at the `werft-test` pool and a throwaway state directory:
 export XDG_CONFIG_HOME=$(mktemp -d) XDG_STATE_HOME=$(mktemp -d)
 mkdir -p "$XDG_CONFIG_HOME/werft"
 echo 'pool = "werft-test"' > "$XDG_CONFIG_HOME/werft/config.toml"
+./bin/werft --json <command>
 ```
+
+- Run the block in one Bash call; a later call has a fresh environment.
+- Keep `export` on its own line. A worktree session of Claude Code refuses the prefix form
+  `XDG_CONFIG_HOME=... ./bin/werft`. If it refuses the block too, put the block in a script in your
+  scratchpad directory and run the script by its literal path.
+- For a run over several calls, such as `lease`, `ssh` and `release`, use one fixed directory in
+  your scratchpad directory in place of `mktemp -d`.
 
 `isolate` in `cmd/werft/resetpoint_live_test.go` does the same inside a test.
 

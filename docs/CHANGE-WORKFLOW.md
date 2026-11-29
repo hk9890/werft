@@ -4,9 +4,10 @@
 
 Develop every change on a branch. `main` changes only by a merged PR.
 
-- Create a worktree with Claude Code's `EnterWorktree` tool; it lands under `.claude/worktrees/`,
-  which `.gitignore` covers. Use `git switch -c <type>/<topic> main` only when no other agent can
-  use this checkout.
+- Create a worktree with Claude Code's `EnterWorktree` tool, with the name `<type>-<topic>`. It lands
+  under `.claude/worktrees/`, which `.gitignore` covers, on the branch `worktree-<type>-<topic>`.
+- Rename that branch before the first commit: `git branch -m <type>/<topic>`.
+- Use `git switch -c <type>/<topic> main` only when no other agent can use this checkout.
 - Use the commit type as the branch prefix: `feat/resetpoints`, `fix/parity-gaps`.
 - Dependabot PRs keep their `dependabot/` branches; merge them as "Pull requests" says.
 
@@ -43,7 +44,9 @@ Call the Skill tool with `commit-commands:commit-push-pr` for the standard flow.
 3. Merge with `gh pr merge --merge`. The history keeps merge commits; use no squash and no rebase.
    Do not add `--delete-branch` from a worktree: it switches to `main`, which the main checkout
    holds.
-4. Leave and remove the worktree with `ExitWorktree`.
+4. Leave and remove the worktree with `ExitWorktree`, `action: "remove"`, `discard_changes: true`.
+   Without the flag it refuses after the merge, because the branch holds commits that the start
+   commit of the session lacks.
 5. Run `git pull --ff-only` in the main checkout, then `git push origin --delete <branch>`.
 
 ## Session close

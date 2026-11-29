@@ -1,0 +1,93 @@
+# Leases
+
+A lease is a disposable VM on a thin overlay of a [stock image](build-vms.md#stock-images).
+
+```sh
+werft images                                 # which images and tiers exist
+werft lease ubuntu-26-04                     # boot a plain lease; returns when SSH answers
+werft lease ubuntu-26-04 --tier full         # boot a lease of the full tier
+ssh -F ~/.local/state/werft/leases/<id>/ssh_config <id>
+werft release <id>                           # destroy the VM, its disk and its key
+```
+
+`werft lease` prints the lease id and a ready `ssh` command. A lease that fails to boot is released
+before the command ends. When the last screen of the VM was saved, the error names the file.
+
+Point an agent at `werft guide`. In Claude Code, the `werft` plugin of the
+[claude-dev-tools](https://github.com/hk9890/claude-dev-tools) marketplace loads the guide, so a
+request such as "get a VM" leads to werft. When the session ends, the plugin releases the leases
+of that session.
+
+## Choose the VM
+
+```sh
+werft lease ubuntu-26-04 --memory 8192 --cpus 4 --for 2h       # memory in MiB, vCPUs, lifetime
+werft lease ubuntu-26-04 --stock ubuntu-26-04-plain-20261102   # an older stock version
+werft lease ubuntu-26-04 --owner agent-7                       # label the lease
+```
+
+- Without `--memory` (MiB, at least 256) and `--cpus`, the lease has the memory and vCPUs of its
+  stock image.
+- Without `--stock`, the lease takes the newest version of the image and tier. The version you name
+  must be of that image. Without `--tier`, the lease takes the tier of that version.
+- The owner is `--owner`, else `$WERFT_OWNER`, else `$USER`. It is a label: `werft release <id>`
+  does not check it.
+
+## Desktop
+
+A lease runs headless: the guest desktop runs, but no window opens on the host.
+
+- `--view` opens a `virt-viewer` window.
+- `--desktop` logs the user in to the desktop and unlocks the login keyring with the guest
+  password. Without it, an Ubuntu lease stops at the login screen. It works on `ubuntu` and
+  `omarchy` guests, and needs a lifetime of at least 30 minutes.
+- On a guest with systemd 255, such as Ubuntu 24.04, `--desktop` prints a warning and goes on: the
+  password goes to a network address whose SSH host key werft cannot check.
+
+[Configuration, "Passwords"](configuration.md#passwords) says where the guest password comes from.
+
+## Encrypted images
+
+A lease of an image with a LUKS disk boots like any other: werft types the disk password at the
+boot console, once. It reads the password from the keyring item or the `pass` entry that the seal
+recorded, else at the terminal. Without a terminal, such as for an agent, the keyring or the GPG
+agent must be unlocked, else the lease fails with `secret_unavailable`.
+
+## Lifetime
+
+```sh
+werft leases                                 # id, owner, image, tier, state, address, expiry
+werft extend <id> --for 1h                   # move the expiry by 1h (default 4h)
+werft release --owner agent-7                # release every lease of that owner
+werft reap                                   # release expired leases and orphans now
+```
+
+- A lease expires 4 hours after it starts, or after `--for` (15m to 24h). `werft extend` can go
+  past 24 hours.
+- No timer destroys an expired lease. `lease`, `leases`, `extend`, `release`, `reap` and
+  `images --prune` first release the expired leases and the orphans of their
+  [state directory](configuration.md#where-werft-keeps-state). An orphan is a lease VM without its
+  lease directory, or the reverse.
+- A second release of the same id succeeds.
+- A lease that does not run has no address. `werft start` of a lease VM writes its new address to
+  the lease `ssh_config`.
+
+## Capacity
+
+Leases run in parallel. `werft lease` fails with `no_capacity` (exit code 6) in two cases:
+
+- The host memory, less the memory of the running VMs, of every lease and of the new lease, is
+  below [`memory_budget_mib`](configuration.md#configtoml).
+- The storage pool has less than 1 GiB free.
+
+## Access and trust
+
+werft gives an agent no access that you do not already have. An agent runs as you on the host.
+
+- werft runs as you, through group `libvirt` on `qemu:///system`. That group is root-equivalent on
+  the host.
+- A `full` lease holds the secrets of the installed user: GPG keys, password store, keyrings,
+  tokens. This is intended. Seal removes no secrets, and release destroys them with the lease.
+- The login user of a lease is the user of its image, with passwordless sudo.
+- A lease keeps the network of its build VM, such as the default NAT network of libvirt. There it
+  reaches the internet, the host and the LAN.
