@@ -60,6 +60,13 @@ func guard(h virt.Hypervisor, domain string, legacy bool) error {
 	if err != nil {
 		return err
 	}
+	// The disks come first: migrate, which the NVRAM refusal names, refuses
+	// them too.
+	for _, disk := range domxml.Disks(d) {
+		if disk.Device == "disk" && !disk.Shared && disk.Format != "qcow2" {
+			return failure.New(failure.Unsupported, "disk %s of %s is %s, not qcow2, and cannot hold a reset point", disk.Target, domain, disk.Format)
+		}
+	}
 	nv, ok := domxml.NVRAMOf(d)
 	if domxml.UEFI(d) && (!ok || nv.Format != "qcow2") {
 		return failure.New(failure.Unsupported, "%s keeps its UEFI variables in raw format, which a reset point leaves out; run werft migrate %s", domain, domain)
@@ -71,11 +78,6 @@ func guard(h virt.Hypervisor, domain string, legacy bool) error {
 		}
 		if len(labels) > 0 {
 			return failure.New(failure.Unsupported, "vm took the reset points %s of %s after its migration; vm must not snapshot a migrated domain. Delete each with sudo qemu-img snapshot -d <label> <disk> and sudo rm %s.<label>.bak, then retake it with werft snapshot", strings.Join(labels, ", "), domain, nv.Path)
-		}
-	}
-	for _, disk := range domxml.Disks(d) {
-		if disk.Device == "disk" && !disk.Shared && disk.Format != "qcow2" {
-			return failure.New(failure.Unsupported, "disk %s of %s is %s, not qcow2; run werft migrate %s", disk.Target, domain, disk.Format, domain)
 		}
 	}
 	return nil
