@@ -30,10 +30,14 @@ func (c *cli) cmdHelp(args []string) error {
 	return failure.New(failure.Usage, "help takes at most one command")
 }
 
+// commandJSON is a command in werft --json help. The hook of the werft
+// plugin reads agent, and boolean and user_only of each flag, to let an
+// agent run the agent commands: a rename makes it ask for each one.
 type commandJSON struct {
 	Name    string     `json:"name"`
 	Args    string     `json:"args"`
 	Summary string     `json:"summary"`
+	Agent   bool       `json:"agent"`
 	Flags   []flagJSON `json:"flags,omitempty"`
 }
 
@@ -41,24 +45,45 @@ type flagJSON struct {
 	Name    string `json:"name"`
 	Usage   string `json:"usage"`
 	Default string `json:"default"`
+	// Boolean is a flag that takes no next word: only =true or =false.
+	Boolean  bool `json:"boolean"`
+	UserOnly bool `json:"user_only"`
 }
 
 func helpJSON() map[string]any {
 	cmds := make([]commandJSON, len(commands))
 	for i, cmd := range commands {
-		cmds[i] = commandJSON{Name: cmd.name, Args: cmd.args, Summary: cmd.summary}
+		cmds[i] = commandHelpJSON(cmd, flagsOf(cmd))
 	}
 	codes := map[failure.Kind]int{"ok": 0}
 	maps.Copy(codes, exitCodes)
-	return map[string]any{"commands": cmds, "exit_codes": codes}
+	return map[string]any{"commands": cmds, "flags": globalFlagsJSON, "exit_codes": codes}
 }
 
 func commandHelpJSON(cmd command, fs *flag.FlagSet) commandJSON {
-	out := commandJSON{Name: cmd.name, Args: cmd.args, Summary: cmd.summary}
+	out := commandJSON{Name: cmd.name, Args: cmd.args, Summary: cmd.summary, Agent: cmd.agent}
 	fs.VisitAll(func(f *flag.Flag) {
-		out.Flags = append(out.Flags, flagJSON{Name: f.Name, Usage: f.Usage, Default: f.DefValue})
+		b, ok := f.Value.(interface{ IsBoolFlag() bool })
+		out.Flags = append(out.Flags, flagJSON{
+			Name: f.Name, Usage: f.Usage, Default: f.DefValue,
+			Boolean: ok && b.IsBoolFlag(), UserOnly: slices.Contains(cmd.userFlags, f.Name),
+		})
 	})
 	return out
+}
+
+// globalFlagsJSON are the flags werft takes before or after any command:
+// globalFlags reads them, as the exact word.
+var globalFlagsJSON = []flagJSON{
+	{Name: "json", Usage: "print one JSON document on stdout; progress and logs go to stderr", Default: "false", Boolean: true},
+}
+
+// flagsOf returns the flag set of cmd: its handler stops at parseFlags.
+func flagsOf(cmd command) *flag.FlagSet {
+	var fs *flag.FlagSet
+	c := &cli{stdin: strings.NewReader(""), stdout: io.Discard, stderr: io.Discard, describe: func(f *flag.FlagSet) { fs = f }}
+	_ = cmd.run(c, nil)
+	return fs
 }
 
 // commandColumn is the width of the command column in usage. A longer

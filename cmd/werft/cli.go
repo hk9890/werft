@@ -38,13 +38,26 @@ type cli struct {
 	sleep         func(time.Duration)
 	// secrets is the keyring and pass; nil means those of the host.
 	secrets secret.Store
+	// describe, when set, gets the flag set of the command instead of a
+	// parse: parseFlags then ends the command before it does anything.
+	describe func(fs *flag.FlagSet)
 }
 
 type command struct {
 	name    string
 	args    string
 	summary string
-	run     func(c *cli, args []string) error
+	// agent is set for a command that an agent may run without a question,
+	// with any arguments, and harm no lease of another agent: the commands
+	// guide.txt names. The hook of the werft plugin reads it from
+	// werft --json help, and checks the owner only for lease, extend and
+	// release, by name. A new command that makes, extends or destroys a
+	// lease by id or owner stays false until the hook knows its owner rule.
+	agent bool
+	// userFlags are the flags of an agent command that only the user may
+	// give: they delete, confirm or open a window.
+	userFlags []string
+	run       func(c *cli, args []string) error
 }
 
 // commands is filled in init, because the help command lists them.
@@ -53,18 +66,18 @@ var commands []command
 func init() {
 	commands = []command{
 		{name: "completion", args: "<shell>", summary: "print the zsh completion script: source <(werft completion zsh)", run: (*cli).cmdCompletion},
-		{name: "extend", args: "<lease-id> [--for duration]", summary: "move the expiry of a lease by --for (default 4h)", run: (*cli).cmdExtend},
-		{name: "guide", summary: "print how an agent leases a VM, uses it and gives it back", run: (*cli).cmdGuide},
-		{name: "help", args: "[command]", summary: "show the usage of werft or of one command", run: (*cli).cmdHelp},
-		{name: "images", args: "[--prune] [--yes]", summary: "list the stock images: image, tier, version, date; --prune deletes the old versions no lease uses", run: (*cli).cmdImages},
-		{name: "lease", args: "<image> [--tier plain|full] [--stock name] [--memory mib] [--cpus n] [--for duration] [--owner o] [--desktop] [--view]", summary: "lease a disposable VM from a stock image, the newest by default; returns when SSH answers; --desktop also logs in to the desktop", run: (*cli).cmdLease},
-		{name: "leases", summary: "list the leases: id, owner, image, tier, state, address, expiry; releases expired ones first", run: (*cli).cmdLeases},
+		{name: "extend", args: "<lease-id> [--for duration]", summary: "move the expiry of a lease by --for (default 4h)", agent: true, run: (*cli).cmdExtend},
+		{name: "guide", summary: "print how an agent leases a VM, uses it and gives it back", agent: true, run: (*cli).cmdGuide},
+		{name: "help", args: "[command]", summary: "show the usage of werft or of one command", agent: true, run: (*cli).cmdHelp},
+		{name: "images", args: "[--prune] [--yes]", summary: "list the stock images: image, tier, version, date; --prune deletes the old versions no lease uses", agent: true, userFlags: []string{"prune", "yes", "y"}, run: (*cli).cmdImages},
+		{name: "lease", args: "<image> [--tier plain|full] [--stock name] [--memory mib] [--cpus n] [--for duration] [--owner o] [--desktop] [--view]", summary: "lease a disposable VM from a stock image, the newest by default; returns when SSH answers; --desktop also logs in to the desktop", agent: true, userFlags: []string{"view"}, run: (*cli).cmdLease},
+		{name: "leases", summary: "list the leases: id, owner, image, tier, state, address, expiry; releases expired ones first", agent: true, run: (*cli).cmdLeases},
 		{name: "list", summary: "list all VMs: state, disk use, reset points, LUKS marker, address", run: (*cli).cmdList},
 		{name: "migrate", args: "[--yes] <name>", summary: "move a build VM from the reset points of vm to native ones: keep provision-base (clean on -full), export clean-install", run: (*cli).cmdMigrate},
 		{name: "prepare", args: "[--yes] [--recipe file] <name>", summary: "make a stock install the base provision starts from: werft key and your own key, hostname, provision-base", run: (*cli).cmdPrepare},
 		{name: "provision", args: "[--yes] [--recipe file] [--key mount] <name>", summary: "run the recipe on <name> from provision-base and keep the result as <name>-full", run: (*cli).cmdProvision},
-		{name: "reap", summary: "release expired leases, lease VMs without a lease directory, and lease directories without a VM", run: (*cli).cmdReap},
-		{name: "release", args: "[--owner o] [lease-id]", summary: "destroy a lease: its VM, disk and key; --owner destroys every lease of that owner; a second release succeeds", run: (*cli).cmdRelease},
+		{name: "reap", summary: "release expired leases, lease VMs without a lease directory, and lease directories without a VM", agent: true, run: (*cli).cmdReap},
+		{name: "release", args: "[--owner o] [lease-id]", summary: "destroy a lease: its VM, disk and key; --owner destroys every lease of that owner; a second release succeeds", agent: true, run: (*cli).cmdRelease},
 		{name: "reset", args: "[--yes] <name> [label]", summary: "roll a shut-off VM back to a reset point (default label: clean-install)", run: (*cli).cmdReset},
 		{name: "seal", args: "[--yes] [--recipe file] <build-vm> <label>", summary: "make a new stock image version from a reset point of a build VM; provision-base gives the plain tier, clean on <x>-full the full tier", run: (*cli).cmdSeal},
 		{name: "snapshot", args: "[--replace] <name> [label]", summary: "take a reset point of a shut-off VM (default label: clean-install); --replace retakes one", run: (*cli).cmdSnapshot},
@@ -112,6 +125,7 @@ func (c *cli) run(args []string) int {
 }
 
 // globalFlags takes --json out of args, wherever it stands before "--".
+// werft --json help lists it in globalFlagsJSON.
 func (c *cli) globalFlags(args []string) []string {
 	var rest []string
 	for i, a := range args {
@@ -181,6 +195,10 @@ func (c *cli) output(v any, text func(w io.Writer)) {
 // as JSON with --json, and ends the command with errHelpShown.
 func (c *cli) parseFlags(fs *flag.FlagSet, name string, args []string) error {
 	fs.SetOutput(io.Discard)
+	if c.describe != nil {
+		c.describe(fs)
+		return errHelpShown
+	}
 	err := fs.Parse(args)
 	if errors.Is(err, flag.ErrHelp) {
 		cmd, _ := lookup(name)

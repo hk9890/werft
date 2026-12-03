@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -120,6 +121,76 @@ func TestUsageAlignsSummaries(t *testing.T) {
 			t.Errorf("longest command %s is not alone on the line above its summary: %q", cmd.name, lines[i-1])
 		}
 	}
+}
+
+// TestHelpJSONMarksTheAgentSurface checks what the hook of the werft plugin
+// reads from werft --json help: the agent commands, which are those
+// guide.txt names, and the kind and the user-only mark of each flag.
+func TestHelpJSONMarksTheAgentSurface(t *testing.T) {
+	r := runCLI("", false, "--json", "help")
+	var doc struct {
+		Commands []commandJSON
+		Flags    []flagJSON
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil || r.code != 0 {
+		t.Fatalf("werft --json help = %+v: %v", r, err)
+	}
+	var agent []string
+	flags := map[string]flagJSON{}
+	for _, cmd := range doc.Commands {
+		if cmd.Agent {
+			agent = append(agent, cmd.Name)
+		}
+		for _, f := range cmd.Flags {
+			flags[cmd.Name+" "+f.Name] = f
+		}
+	}
+	if want := guideAgentCommands(t); !slices.Equal(agent, want) {
+		t.Errorf("agent commands = %v; guide.txt names %v", agent, want)
+	}
+	for name, want := range map[string]flagJSON{
+		"images prune":  {Boolean: true, UserOnly: true},
+		"images y":      {Boolean: true, UserOnly: true},
+		"images yes":    {Boolean: true, UserOnly: true},
+		"lease view":    {Boolean: true, UserOnly: true},
+		"lease desktop": {Boolean: true},
+		"lease owner":   {},
+		"lease for":     {},
+		"release owner": {},
+	} {
+		got, ok := flags[name]
+		if !ok || got.Boolean != want.Boolean || got.UserOnly != want.UserOnly {
+			t.Errorf("flag %s = %+v (listed %v); want boolean %v, user_only %v", name, got, ok, want.Boolean, want.UserOnly)
+		}
+	}
+	if len(doc.Flags) != 1 || doc.Flags[0].Name != "json" || !doc.Flags[0].Boolean {
+		t.Errorf("global flags = %+v; want json, boolean", doc.Flags)
+	}
+
+	var lease commandJSON
+	if err := json.Unmarshal([]byte(runCLI("", false, "--json", "help", "lease").stdout), &lease); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range doc.Commands {
+		if cmd.Name == "lease" && !reflect.DeepEqual(cmd, lease) {
+			t.Errorf("werft --json help lease = %+v; the list gives %+v", lease, cmd)
+		}
+	}
+}
+
+// guideAgentCommands are the commands of the sentence "Use only werft ..."
+// of guide.txt.
+func guideAgentCommands(t *testing.T) []string {
+	t.Helper()
+	text := strings.Join(strings.Fields(guide), " ")
+	_, after, ok := strings.Cut(text, "Use only werft ")
+	sentence, _, _ := strings.Cut(after, ".")
+	if !ok {
+		t.Fatal("guide.txt has no sentence that starts with \"Use only werft\"")
+	}
+	names := strings.Split(strings.ReplaceAll(sentence, " and ", ", "), ", ")
+	slices.Sort(names)
+	return names
 }
 
 func TestHelpJSON(t *testing.T) {
