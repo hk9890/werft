@@ -55,6 +55,28 @@ func TestGuard(t *testing.T) {
 	}
 }
 
+// TestGuardNamesMigrateOnlyWhereItHelps: migrate converts a raw NVRAM and
+// refuses a raw disk, so the refusal of a raw disk must not name it.
+func TestGuardNamesMigrateOnlyWhereItHelps(t *testing.T) {
+	const migrate = "run werft migrate vm"
+	tests := []struct {
+		name, nvram, disk, want string
+		migrate                 bool
+	}{
+		{"raw NVRAM", "raw", "qcow2", "UEFI variables in raw format", true},
+		{"raw disk", "qcow2", "raw", "disk vda of vm is raw, not qcow2", false},
+		{"raw NVRAM and disk", "raw", "raw", "disk vda of vm is raw, not qcow2", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := resetpoint.Guard(fake(t, domain(tt.nvram, tt.disk)), "vm")
+			if err == nil || !strings.Contains(err.Error(), tt.want) || strings.Contains(err.Error(), migrate) != tt.migrate {
+				t.Errorf("Guard = %v, want %q, migrate named %v", err, tt.want, tt.migrate)
+			}
+		})
+	}
+}
+
 func TestTakeAndRevert(t *testing.T) {
 	f := fake(t, domain("qcow2", "qcow2"))
 	if err := resetpoint.Revert(f, "vm", "base"); !failure.Is(err, failure.NotFound) {

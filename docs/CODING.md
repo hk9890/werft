@@ -1,7 +1,7 @@
 # Coding
 
 What a change to werft needs in order to work. The package map is in
-[DESIGN.md, "Packages"](DESIGN.md#packages); this file says which mechanism a change must use.
+[OVERVIEW.md, "Structure"](OVERVIEW.md#structure); this file says which mechanism a change must use.
 
 ## Build and run from source
 
@@ -34,9 +34,9 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
 
 ## Where code goes
 
-- **Commands**: `cmd/werft`, one file per command group (`lifecycle.go`: `list`, `start`, `stop`;
-  `resetpoint.go`: `snapshot`, `snapshots`, `reset`, `migrate`; `provision.go`: `prepare`,
-  `provision`; `image.go`: `seal`, `images`; `lease.go`: `lease`, `release`, `leases`, `extend`, `reap`; `guide.go`: `guide`). Flags, rendering and confirmation only; policy goes in `internal/`.
+- **Commands**: `cmd/werft`, one file per command group, such as `lifecycle.go` for `list`, `start`
+  and `stop`; the handler expression of [OVERVIEW.md](OVERVIEW.md#finding-things) lists them all.
+  Flags, rendering and confirmation only; policy goes in `internal/`.
 - **Real adapters**: build them only in `cmd/werft/main.go` and `cmd/werft/adapters.go`
   (`dialLibvirt`, `buildVMRun`). Every other package takes the interfaces.
 - **libvirt**: call it only through `virt.Hypervisor` (`internal/virt/virt.go`). For a new call,
@@ -48,7 +48,7 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   argument.
 - **Errors**: create them with `failure.New` or `failure.Wrap` and a `failure.Kind`. `exitCodes`
   in `cmd/werft/cli.go` maps the kind to the exit code. A new kind needs an entry there and a row
-  in [DESIGN.md, "Agent interface"](DESIGN.md#agent-interface).
+  in the exit codes of `cmd/werft/guide.txt`.
 - **Output**: write the result with `c.output(v, text)`, which prints `v` as JSON under `--json`
   and calls `text` otherwise. Send progress to stderr. `cli.run` reports errors; return them.
 - **Confirmation**: call `c.confirm(yes, question)` before a destructive action, with `--yes` and
@@ -100,4 +100,5 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
 4. Add the step type and its keys to `params` in `internal/recipe/recipe.go`.
 5. Map the type in `steps.FromRecipe` (`internal/steps/recipe.go`). A `prepare` step goes in the
    fixed list `steps.Prepare` (`internal/steps/prepare.go`).
-6. Add a row to [DESIGN.md, "Built-in steps"](DESIGN.md#built-in-steps).
+6. Add a row to [user-guide/recipes.md, "Steps"](user-guide/recipes.md#steps), unless only `prepare`
+   runs the step.

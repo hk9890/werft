@@ -12,6 +12,12 @@ Both layers run with the race detector, which needs a C compiler (`gcc`) on the 
 A live test drives the real `qemu:///system`. It skips when the libvirt socket does not answer or
 the test image is missing.
 
+## Minimum checks before opening a PR
+
+1. `mise run quality` passes. CI runs the same task, then `mise run vuln`.
+2. If a change touches `internal/virt/` or anything a live test covers: `mise run quality:full`
+   passes.
+
 ## Live test setup
 
 1. Put your user in group `libvirt`. Install `qemu-img` and `e2fsprogs`: `TestSealLive` reads the
@@ -73,21 +79,12 @@ Build on `internal/livetest`; `internal/virt/libvirt/uefi_reset_live_test.go` is
   its track, as `TestLeaseLive` does; the default `werft-` names no test domain.
 - To make a lease expire, move `clock` (`cmd/werft/lease.go`) forward with `setClock`, as
   `leaseLifetime` in `cmd/werft/lease_live_test.go` does.
-- Reach the guest with `Guest.Boot`, `Guest.Run` and `Guest.SSH`: root over vsock, with the test key
-  as the `ssh.ephemeral-authorized_keys-all` credential. The cloud image has no SSH host keys and
-  no network configuration, so the guest gets two more credentials: a `sshd-vsock@` drop-in that
-  runs `ssh-keygen -A`, and a networkd DHCP file.
-- For a systemd 255 guest, create the domain with `livetest.NewTCPGuest`. It has no vsock device.
-  `Guest.Boot` and `Guest.SSH` use root at the DHCP address, with the key, the networkd file and
-  the host-key units of `seal.sh` in `tmpfiles.extra`. An OEM string is in the argv of QEMU, so it
-  holds no private key. `Guest.Boot` boots twice: the guest reads these files only at the second
-  boot.
+- Reach the guest with `Guest.Boot`, `Guest.Run` and `Guest.SSH`, as root over vsock. The guest is a
+  cloud image without SSH host keys and network configuration; `vsockCredentials` in
+  `internal/livetest/livetest.go` gives it both.
+- For a systemd 255 guest, create the domain with `livetest.NewTCPGuest`. It has no vsock device, so
+  these calls use the DHCP address. `Guest.Boot` boots twice: the guest reads the files of
+  `tcpCredentials` only at the second boot.
 - Call `Guest.Run` and `Guest.Boot` only from the test goroutine, not from a subtest: they fail
   the test they were made for.
 - Add a control step that shows the effect you assert away is real.
-
-## Minimum checks before opening a PR
-
-1. `mise run quality` passes. CI runs the same task, then `mise run vuln`.
-2. If a change touches `internal/virt/` or anything a live test covers: `mise run quality:full`
-   passes.

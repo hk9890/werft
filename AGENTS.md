@@ -2,7 +2,7 @@
 
 ## Repository purpose
 
-werft is a Go CLI that hands out disposable test VMs from stock images on one libvirt host, for agents first and humans second. It replaced the bash tool `vm` of the setup repo. The host is the user's workstation, and its build VMs are the user's work.
+werft is a Go CLI that hands out disposable test VMs from stock images on one libvirt host, for agents first and humans second. The host is the user's workstation, and its build VMs are the user's work.
 
 ## Use-case routing
 
@@ -12,13 +12,13 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 
 **MUST read [docs/OVERVIEW.md](docs/OVERVIEW.md) before searching this repository.** It is the map — package layout, state locations, and the `rg` expressions that find commands, steps and error kinds.
 
-### Product scope and features
+### User-facing changes
 
-**MUST read [docs/PRODUCT.md](docs/PRODUCT.md) before planning a feature, adding a command, or changing what a user or agent sees.** It owns who werft serves, the core concepts, the agent contract, and the roadmap.
+**MUST read [docs/user-guide/README.md](docs/user-guide/README.md) and the page it names for the topic before adding a command or changing what a user sees.** It owns what werft promises its user, and what werft is not.
 
-### Architecture and new mechanisms
+### Agent-visible changes
 
-**MUST read [docs/DESIGN.md](docs/DESIGN.md) before changing the architecture or adding a mechanism.** It owns the package roles, the libvirt and SSH boundaries, the lease and reset-point mechanics, and the exit-code contract.
+**MUST read [docs/REVIEWING.md](docs/REVIEWING.md#agent-contract) before changing a command, a flag, an exit code, JSON output, or `cmd/werft/guide.txt`.** It owns the agent contract, and the changes that need a release of the `werft` plugin.
 
 ### Changing a decided design
 
@@ -50,7 +50,7 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 
 ### Reviewing changes
 
-**MUST read [docs/REVIEWING.md](docs/REVIEWING.md) before reviewing a PR or a diff.** It carries the host-safety and agent-contract checks the generic review skills cannot know.
+**MUST read [docs/REVIEWING.md](docs/REVIEWING.md) before reviewing a PR or a diff.** It carries the agent contract, and the host-safety and user-guide checks the generic review skills cannot know.
 
 ### Writing project docs
 
@@ -58,4 +58,4 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 
 ### Issue tracking
 
-**MUST call the Skill tool with `tasks:tasks-core` and read [docs/CHANGE-WORKFLOW.md](docs/CHANGE-WORKFLOW.md#issues) before filing, claiming, or closing an issue.**
+**MUST call the Skill tool with `tasks:tasks-core` and read [docs/CHANGE-WORKFLOW.md](docs/CHANGE-WORKFLOW.md#issues) before filing, claiming, or closing an issue.** It owns the store name, the status before the first edit, and the close reason.

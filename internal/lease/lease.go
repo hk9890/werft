@@ -1,5 +1,5 @@
 // Package lease gives out and takes back disposable VMs: a domain on a thin
-// overlay of a stock image (docs/DESIGN.md, "Lease lifecycle").
+// overlay of a stock image.
 package lease
 
 import (
@@ -430,7 +430,9 @@ func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 
 // committed is the configured memory of every domain that is not shut off,
 // and of every lease domain in any state: a lease that is defined but not
-// started yet takes its memory when it starts. A domain that goes during the
+// started yet takes its memory when it starts. The free memory of the host
+// does not count: it changes with the page cache, and a guest that has not
+// touched its memory yet does not lower it. A domain that goes during the
 // count holds nothing.
 func committed(h virt.Hypervisor) (uint64, error) {
 	domains, err := h.Domains()
@@ -476,7 +478,8 @@ func committed(h virt.Hypervisor) (uint64, error) {
 }
 
 // address is vsock/<cid> when the guest has SSH over AF_VSOCK, else the IPv4
-// DHCP lease of its MAC.
+// DHCP lease of its MAC. Known limit: a lease or seal keeps trying the first
+// DHCP lease of a guest that takes a second one during boot.
 func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error) {
 	if systemd >= guest.VsockSystemd {
 		cid, _ := virt.DomainAddresses(e.H, domain)
@@ -542,7 +545,8 @@ func metadata(l Lease, prefix string) string {
 // key for user: over vsock for every user through systemd-ssh-generator,
 // and over TCP in the authorized_keys of user. systemd-tmpfiles appends it
 // there from werft.ssh.authorized_keys, which its service imports only with
-// the drop-in.
+// the drop-in. Known limits: the key line is appended again at each boot, and
+// the home of user is assumed to be /home/<user>.
 func credentials(hostname, user, pub string) []domxml.Credential {
 	home := "/home/" + user
 	tmpfiles := fmt.Sprintf("d %[1]s/.ssh 0700 %[2]s %[2]s -\nf %[1]s/.ssh/authorized_keys 0600 %[2]s %[2]s -\nw+^ %[1]s/.ssh/authorized_keys - - - - werft.ssh.authorized_keys\n", home, user)
@@ -559,7 +563,9 @@ func credentials(hostname, user, pub string) []domxml.Credential {
 // tcpCredentials are the credentials of a systemd 255 guest, which reads
 // system.machine_id and imports tmpfiles.extra, and ignores system.hostname
 // and unit drop-ins. The tmpfiles lines carry the hostname and the lease key
-// inline.
+// inline. Known limits: /etc/hosts and authorized_keys get a new line at each
+// boot, and a name set with hostnamectl does not stay in the kernel after a
+// reboot.
 func tcpCredentials(hostname, user, pub string) []domxml.Credential {
 	encode := base64.StdEncoding.EncodeToString
 	home := "/home/" + user
@@ -591,6 +597,8 @@ var newID = func() string {
 	return string(b)
 }
 
+// newMachineID is a machine-id of the lease's own: guests with one machine-id
+// send one DHCP DUID and get one IP.
 func newMachineID() string {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b)

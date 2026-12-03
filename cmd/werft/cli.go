@@ -69,7 +69,7 @@ func init() {
 	}
 }
 
-// exitCodes is the exit-code contract of docs/DESIGN.md, "Agent interface".
+// exitCodes is the exit-code contract. guide.txt states it for agents.
 var exitCodes = map[failure.Kind]int{
 	failure.Failed:            1,
 	failure.Usage:             2,

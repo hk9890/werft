@@ -14,23 +14,27 @@ conflict, this file wins.
 
 ## Docs outside the canonical set
 
-- [PRODUCT.md](PRODUCT.md) owns what werft does and for whom: users, core concepts, the agent
-  contract, the roadmap, and the open product questions.
-- [DESIGN.md](DESIGN.md) owns how werft is built: packages, data model, lease and reset-point
-  mechanics, the provision pipeline, exit codes, risks, and the open technical questions.
+- [user-guide/](user-guide/README.md) owns what a user of werft does and sees. Write it for someone
+  who installed werft and never opens this repository: no source path, no symbol, no `mise` task.
+  Name a file or a key only when the user opens or sets it. One exception:
+  ["Where werft keeps state"](user-guide/configuration.md#where-werft-keeps-state) lists every
+  file werft writes, because OVERVIEW.md and MONITORING.md link to it.
+  [cmd/werft/guide.txt](../cmd/werft/guide.txt) owns what an agent that leases a VM needs; link to
+  `werft guide`, and do not repeat it.
 - [CHANGELOG.md](../CHANGELOG.md) owns what changed for the user in each release; its section is
   the release text on GitHub. [RELEASING.md](RELEASING.md#what-goes-in-the-changelog-section)
   owns the rules for writing it.
 - [SECURITY.md](../SECURITY.md) owns how to report a vulnerability, the supported versions, and
   the security scope.
 
-## Open questions and work items
+## What has no doc
 
-- Close an open question: write the answer into a record in [decisions/](decisions/) when it is a
-  decision, else into the owning section of PRODUCT.md or DESIGN.md. Then delete the question from
-  "Open questions".
-- Track a work item, a plan step or a TODO as an issue ([CHANGE-WORKFLOW.md](CHANGE-WORKFLOW.md#issues)).
-  The docs hold the target state, not the backlog.
+- How a mechanic works and why: the doc comment of its package or symbol. A design document restated
+  the code, and nearly every code change had to edit both.
+- A decision that is hard to reverse: a record in [decisions/](decisions/). The scopes that werft
+  refuses are in [user-guide/concepts.md](user-guide/concepts.md#what-werft-is-not).
+- An open question, a work item, a plan step or a roadmap: an issue
+  ([CHANGE-WORKFLOW.md](CHANGE-WORKFLOW.md#issues)). The docs hold the target state, not the backlog.
 
 ## Before you land a doc change
 

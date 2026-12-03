@@ -1,0 +1,115 @@
+# Build VMs
+
+A build VM is a domain that you install once by hand from vendor media, for example with
+virt-manager. Use the same login name in the VM as on the host.
+
+```sh
+werft list                                   # every VM: state, disk use, reset points, address
+werft start ubuntu-26-04                     # headless; waits up to 60 s for the DHCP address
+werft start --view ubuntu-26-04              # also opens virt-viewer (Shift+F11 fullscreen, Shift+F12 release cursor)
+werft stop ubuntu-26-04                      # ACPI shutdown, waits up to 120 s
+werft stop --force ubuntu-26-04              # forces the VM off at once
+```
+
+Flags go before the VM name. Without a terminal, a command that asks needs `--yes`.
+
+`werft start` of a VM with an encrypted disk types the disk password once, when the recipe names a
+keyring item or a `pass` entry for it. When every named source fails, it asks at the terminal; an
+empty answer leaves the password to you at the VM console. Without a named source, `start` types
+nothing.
+
+## Reset points
+
+A reset point holds disk and UEFI variables of a shut-off VM. The default label is
+`clean-install`.
+
+```sh
+werft snapshot ubuntu-26-04                  # take clean-install
+werft snapshot --replace ubuntu-26-04 mine   # retake the label mine
+werft snapshots ubuntu-26-04                 # list them; also works while the VM runs
+werft reset ubuntu-26-04 mine                # roll back; asks first
+```
+
+`snapshot` and `reset` refuse a running VM; stop it first. They also refuse these VMs, because a
+reset point would miss a half:
+
+- A VM with UEFI variables in raw format, as virt-manager can make it. Run
+  [`werft migrate`](#migrate) once.
+- A VM with a disk that is not qcow2. Convert the disk to qcow2; `werft migrate` refuses it too.
+
+### Migrate
+
+`werft migrate` converts the UEFI variables of a shut-off VM to qcow2. Run it once per VM that has
+them in raw format; it asks first.
+
+```sh
+werft migrate ubuntu-26-04
+```
+
+A VM without labels of the older bash tool `vm` keeps its current state and gets no reset point. Take
+one with `werft prepare` or `werft snapshot`. On a VM that `vm` managed, migrate also moves its
+labels, and **the VM goes back to the kept label and loses what it wrote since**:
+
+- It keeps `provision-base`, or `clean` on a `-full` VM, as a reset point. Without that label, it
+  keeps `clean-install`.
+- It exports a `clean-install` that it does not keep to two flat volumes in the storage pool:
+  `<name>-clean-install.qcow2` and `<name>-clean-install_VARS.qcow2`.
+- It deletes every other label.
+- A run that stopped half-way finishes when you run it again.
+
+## Provision
+
+`werft provision` runs a [recipe](recipes.md) on a build VM and keeps the result as `<name>-full`.
+
+```sh
+werft prepare ubuntu-26-04                   # once: werft key and your own key, hostname, provision-base
+werft provision ubuntu-26-04                 # reset, run the recipe, clone to ubuntu-26-04-full
+werft provision --recipe my.toml ubuntu-26-04
+werft provision --key /media/$USER/BACKUP ubuntu-26-04  # the key stick at another mount point
+```
+
+- `prepare` can wait for you: to install an SSH server in the VM, and to type the password of an
+  encrypted disk. It says what to do.
+- `provision` checks its inputs and asks every question before it reads a secret or changes
+  anything. After that it needs you only when the recipe does, such as for a secret that is typed.
+- werft removes a temporary change that a step makes in the VM, such as passwordless sudo or autologin,
+  on success and on failure. A VM that is off or does not answer on SSH keeps the change; werft then
+  prints a warning or fails, and says what is left.
+- A run that fails leaves the VM running and prints the SSH command and the path of the log.
+
+## Stock images
+
+A stock image is a sealed copy of a reset point. [Leases](leases.md) start from it.
+
+```sh
+werft seal ubuntu-26-04 provision-base       # reset to provision-base, seal a copy as the plain tier; asks first
+werft seal ubuntu-26-04-full clean           # reset to clean, seal a copy as the full tier of ubuntu-26-04; asks first
+werft images                                 # every stock version: image, tier, version, date
+werft images --prune                         # delete the old versions that no lease uses; asks first
+```
+
+- `seal` resets the build VM, so the VM loses what it wrote since the label.
+- `seal` needs a VM with one writable disk and UEFI firmware.
+- `seal` needs a guest with systemd 255 or later. `werft prepare` and the `detect-guest` step record
+  the version, so `seal` can refuse an older guest before it changes anything. When a seal of a reset
+  point without that record times out at the login, run `werft prepare <vm>`, or on a
+  `-full` build VM `werft provision <vm>` with a `detect-guest` step, and seal again.
+- At systemd 255, `seal` logs in over the network: the guest must get DHCP on a new MAC address and
+  allow root login with a key. Its user must have the home `/home/<user>` and the primary group
+  `<user>`.
+- `images --prune` keeps the newest version of each image and tier, and every version a lease uses.
+
+### Refresh both tiers
+
+Run these in order after a change to the base. New leases take the newest version; old versions
+stay until `werft images --prune`.
+
+```sh
+werft reset ubuntu-26-04 provision-base      # back to the base
+werft start ubuntu-26-04                     # make the change in the guest, then:
+werft stop ubuntu-26-04
+werft snapshot --replace ubuntu-26-04 provision-base
+werft seal ubuntu-26-04 provision-base       # new plain version
+werft provision ubuntu-26-04                 # new ubuntu-26-04-full with the reset point clean
+werft seal ubuntu-26-04-full clean           # new full version
+```

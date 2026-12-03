@@ -66,6 +66,8 @@ type Seal struct {
 	systemdRecorded bool
 	// tcp is set when the reset point records systemd 255: the seal logs in
 	// as root at the DHCP address, because that guest has no SSH over vsock.
+	// Known limit: tcp with LUKS is not proven. No encrypted systemd 255 build
+	// VM was sealed or leased.
 	tcp bool
 }
 
@@ -457,8 +459,8 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 		}
 	}
 	if failure.Is(err, failure.Timeout) && !s.systemdRecorded {
-		err = failure.Wrap(failure.Timeout, err, "the reset point '%s' of %s records no systemd version; run werft prepare %s and take the reset point again, so seal can check it before the copy",
-			s.Label, s.BuildVM, s.BuildVM)
+		err = failure.Wrap(failure.Timeout, err, "the reset point '%s' of %s records no systemd version; %s, so seal can check it before the copy",
+			s.Label, s.BuildVM, s.recordSystemd())
 	}
 	if s.LUKS && failure.Is(err, failure.Timeout) {
 		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", s.BuildVM)
@@ -480,6 +482,15 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 	})
 }
 
+// recordSystemd is how the user makes the reset point record the systemd
+// version. prepare refuses a -full build VM, which provision makes again.
+func (s *Seal) recordSystemd() string {
+	if s.Tier == Full {
+		return fmt.Sprintf("run werft provision %s with a detect-guest step in its recipe", s.Image)
+	}
+	return fmt.Sprintf("run werft prepare %s", s.BuildVM)
+}
+
 // script is the seal command. On a systemd 255 guest it first removes the run
 // key, which reached the disk through tmpfiles.
 func (s *Seal) script(e Env) string {
@@ -490,7 +501,8 @@ func (s *Seal) script(e Env) string {
 }
 
 // rootAddr is where the seal logs in: the vsock CID, or on a systemd 255
-// guest the IPv4 DHCP lease of its new MAC.
+// guest the IPv4 DHCP lease of its new MAC. Known limit: it keeps the first
+// DHCP lease of a guest that takes a second one during boot.
 func (s *Seal) rootAddr(e Env, r *pipeline.Run, name string) (guest.Addr, error) {
 	if !s.tcp {
 		cid, err := vsockCID(e.H, name)

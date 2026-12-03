@@ -1,25 +1,16 @@
 # Releasing
 
-`.github/workflows/release.yml` publishes a release with GoReleaser (`.goreleaser.yaml`). You
-dispatch it by hand against a release tag; a tag push alone publishes nothing, and a dispatch on a
-branch fails. A read-only job passes `mise run quality` on the tagged commit; only then does a
-second job, the one with write access, run GoReleaser.
+`.github/workflows/release.yml` publishes a release with GoReleaser (`.goreleaser.yaml`).
 
-A release holds one archive per architecture, `werft_X.Y.Z_linux_x64.tar.gz` and
-`werft_X.Y.Z_linux_arm64.tar.gz`, and `werft_X.Y.Z_checksums.txt`. mise's `github` backend picks
-the archive by these names. Each archive holds the binary, `LICENSE`, `THIRD_PARTY_LICENSES` and
-`README.md`. The release notes are the tag's `CHANGELOG.md` section, printed by
-`scripts/release-notes vX.Y.Z`; a tag with no section fails the run before it publishes.
-
-The release also holds:
-
-- `werft_X.Y.Z_checksums.txt.bundle`: the keyless cosign signature of the checksums file.
-- `<archive>.sbom.json`: one SPDX SBOM per archive, made by syft.
-- A build-provenance attestation of each archive, stored by GitHub. GitHub refuses it in a
-  private repository, so the release job skips it there.
-
-`mise run licenses` writes `THIRD_PARTY_LICENSES` after a new dependency or a license change;
-`mise run quality` fails while the file is out of date.
+- Dispatch it by hand against a release tag. A tag push alone publishes nothing, and a dispatch on a
+  branch fails.
+- mise's `github` backend picks the archive by its name, so keep the `name_template` of the archives.
+- The release notes are the tag's `CHANGELOG.md` section, printed by `scripts/release-notes vX.Y.Z`; a
+  tag with no section fails the run before it publishes.
+- GitHub refuses a build-provenance attestation in a private repository, so the release job skips it
+  there.
+- Run `mise run licenses` after a new dependency or a license change. `mise run quality` fails while
+  `THIRD_PARTY_LICENSES` is out of date.
 
 ## Check the config
 

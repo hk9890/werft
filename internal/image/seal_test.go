@@ -455,25 +455,30 @@ func TestSealRefusesASystemdLineTheRevertChanged(t *testing.T) {
 // error tells how to let seal check the version before the copy. With the
 // line recorded, the hint stays away.
 func TestSealTimeoutHintsAtMissingSystemdLine(t *testing.T) {
-	const hint = "records no systemd version; run werft prepare vm and take the reset point again"
+	const hint = "records no systemd version; "
 	tests := map[string]struct {
-		xml      string
-		wantHint bool
+		vm, label, xml string
+		// want is empty where the hint stays away.
+		want string
 	}{
-		"no systemd line": {buildVM, true},
-		"systemd 256":     {strings.Replace(buildVM, "<name>vm</name>", "<name>vm</name><description>"+domxml.SystemdLine(256)+"</description>", 1), false},
+		"no systemd line":       {"vm", "provision-base", buildVM, hint + "run werft prepare vm, so seal"},
+		"no systemd line, full": {"vm-full", "clean", buildVM, hint + "run werft provision vm with a detect-guest step in its recipe"},
+		"systemd 256":           {"vm", "provision-base", strings.Replace(buildVM, "<name>vm</name>", "<name>vm</name><description>"+domxml.SystemdLine(256)+"</description>", 1), ""},
 	}
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			f := worldOf(t, tt.xml)
-			s, err := image.Plan(f, "vm", "provision-base")
+			_, err := f.DefineDomain(strings.Replace(buildVM, "<name>vm</name>", "<name>vm-full</name>", 1))
+			must(t, err)
+			must(t, f.CreateSnapshot("vm-full", "clean", ""))
+			s, err := image.Plan(f, tt.vm, tt.label)
 			must(t, err)
 			_, err = s.Run(env(t, f, &shell{f: f, loginErr: errors.New("connection refused")}))
 			if !failure.Is(err, failure.Timeout) {
 				t.Fatalf("Run = %v, want timeout", err)
 			}
-			if got := strings.Contains(err.Error(), hint); got != tt.wantHint {
-				t.Errorf("Run = %v, hint shown %v, want %v", err, got, tt.wantHint)
+			if got := strings.Contains(err.Error(), hint); got != (tt.want != "") || !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("Run = %v, want hint %q", err, tt.want)
 			}
 		})
 	}

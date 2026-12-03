@@ -13,28 +13,40 @@ for the generic lens; this file holds only the local delta. Where the two confli
 
 ## Agent contract
 
-The contract is in [PRODUCT.md](PRODUCT.md#agent-experience) and
-[DESIGN.md](DESIGN.md#agent-interface); the mechanisms are in
+Agents run werft with no terminal and parse what it prints. The mechanisms are in
 [CODING.md, "Where code goes"](CODING.md#where-code-goes). Check each command the diff adds or
 changes:
 
 - **JSON**: flag a write to stdout under `--json` other than the one result document.
-- **Exit codes**: flag a changed code for an existing kind, or a new kind without its entry.
+- **Exit codes**: flag a changed code for an existing kind, or a new kind without its entry
+  in `exitCodes` and `cmd/werft/guide.txt`.
 - **No prompt without a TTY**: flag a question that reads stdin directly instead of using the
-  confirmation mechanism.
+  confirmation mechanism, and a refusal that does not name the flag that gives the confirmation.
 - **Secrets**: flag a secret in argv of any process, in a log line, in an error message, or in
-  JSON.
+  JSON. JSON may give the path of a lease key.
+- **Lease handover**: flag a `werft lease` that returns before the VM accepts an SSH login, or that
+  opens a window without `--view`.
+- **Plugin release**: the hook of the `werft` plugin in claude-dev-tools keeps its own copy of the
+  agent command forms. Flag a PR body that does not say a plugin release is due when the diff
+  changes the list of agent commands (`images`, `lease`, `leases`, `extend`, `release`, `reap`,
+  `guide`, `help`), adds a flag to one, adds a flag that only the user may give, changes an `ssh`,
+  `scp` or `tar` form in `cmd/werft/guide.txt`, or changes the `id`, `owner` or `ssh_config` field
+  of `werft --json leases`.
 
 ## Pipeline
 
-The step model is in [DESIGN.md](DESIGN.md#step-model); the step rules are in
-[CODING.md, "Add a provision step"](CODING.md#add-a-provision-step). Check each step the diff adds
-or changes in `internal/steps/`:
+The step rules are in [CODING.md, "Add a provision step"](CODING.md#add-a-provision-step). Check
+each step the diff adds or changes in `internal/steps/`:
 
 - **Preflight**: flag a validation, question or secret declaration in `Run` that can fail after an
-  earlier step changed a VM.
-- **Cleanup**: flag a cleanup that fails when run twice, after a half-done `Run`, or when the thing
-  it removes is already gone.
+  earlier step changed a VM. Every question comes before any secret is read, and both come
+  before any destructive step.
+- **Guest password**: flag a pipeline that checks the guest password later than right after SSH
+  comes up.
+- **Disk password**: flag code that types the LUKS disk password more than once per boot.
+- **Cleanup**: flag a temporary change in the guest (sudo grant, autologin, pinentry) that stays
+  after success or failure, and a cleanup that fails when run twice, after a half-done `Run`, or
+  when the thing it removes is already gone.
 
 ## Tests
 
@@ -54,8 +66,11 @@ The test layers are in [TESTING.md](TESTING.md).
 
 ## Docs in the same PR
 
-- A change to a package, a mechanic, an exit code or a step keeps [DESIGN.md](DESIGN.md) true in
-  the same PR. Flag a statement in DESIGN.md that the diff makes false.
+- A change a user can see updates its [user-guide/](user-guide/README.md) page in the same PR: a
+  step or a recipe key in [recipes.md](user-guide/recipes.md), a `config.toml` key or a state path in
+  [configuration.md](user-guide/configuration.md). Flag a statement there that the diff makes false.
+- A change to a mechanic keeps the doc comment of its symbol true, with the reason. Flag a comment
+  that the diff makes false.
 
 ## Out of scope / non-blocking
 

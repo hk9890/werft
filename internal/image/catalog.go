@@ -1,6 +1,5 @@
 // Package image makes and lists the stock images: sealed, immutable copies
-// of a build VM reset point that leases start from (docs/DESIGN.md, "Stock
-// images and seal").
+// of a build VM reset point that leases start from.
 package image
 
 import (
