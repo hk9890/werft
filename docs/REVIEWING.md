@@ -27,11 +27,9 @@ changes:
 - **Lease handover**: flag a `werft lease` that returns before the VM accepts an SSH login, or that
   opens a window without `--view`.
 - **Plugin release**: the hook of the `werft` plugin in claude-dev-tools keeps its own copy of the
-  agent command forms. Flag a PR body that does not say a plugin release is due when the diff
-  changes the list of agent commands (`images`, `lease`, `leases`, `extend`, `release`, `reap`,
-  `guide`, `help`), adds a flag to one, adds a flag that only the user may give, changes an `ssh`,
-  `scp` or `tar` form in `cmd/werft/guide.txt`, or changes the `id`, `owner` or `ssh_config` field
-  of `werft --json leases`.
+  agent command forms. `TestAgentSurface` in `cmd/werft/agentsurface_test.go` pins them in
+  `cmd/werft/testdata/agent-surface.golden`. Flag a PR body that does not say a plugin release is
+  due when the diff changes that file.
 
 ## Pipeline
 
