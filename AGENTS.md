@@ -18,7 +18,7 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 
 ### Agent-visible changes
 
-**MUST read [docs/REVIEWING.md](docs/REVIEWING.md#agent-contract) before changing a command, a flag, an exit code, JSON output, or `cmd/werft/guide.txt`.** It owns the agent contract, and the changes that need a release of the `werft` plugin.
+**MUST read [docs/REVIEWING.md](docs/REVIEWING.md#agent-contract) before changing a command, a flag, an exit code, JSON output, or `cmd/werft/guide.txt`.** It owns the agent contract.
 
 ### Changing a decided design
 

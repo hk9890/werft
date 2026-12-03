@@ -1,5 +1,5 @@
 # The agent command surface that the hook of the werft plugin copies.
-# A change needs a plugin release: docs/REVIEWING.md, "Agent contract".
+# A change needs a release of the plugin: its hooks/agent-commands.ts copies this.
 command images --prune -y --yes
 command lease --cpus --desktop --for --memory --owner --stock --tier --view
 command leases

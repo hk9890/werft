@@ -40,7 +40,7 @@ func TestAgentSurface(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got != string(want) {
-		t.Errorf("the agent command surface changed, so the werft plugin needs a release: say so in the PR body (docs/REVIEWING.md, \"Agent contract\", Plugin release), then run: go test ./cmd/werft -run AgentSurface -update\n--- %s\n%s\n--- code\n%s", agentSurfaceGolden, want, got)
+		t.Errorf("the agent command surface changed: the werft plugin hook in claude-dev-tools (hooks/agent-commands.ts) copies this surface, so release the plugin with the change, then run: go test ./cmd/werft -run AgentSurface -update\n--- %s\n%s\n--- code\n%s", agentSurfaceGolden, want, got)
 	}
 }
 
@@ -48,7 +48,7 @@ func agentSurface(t *testing.T) string {
 	t.Helper()
 	var b strings.Builder
 	b.WriteString("# The agent command surface that the hook of the werft plugin copies.\n")
-	b.WriteString("# A change needs a plugin release: docs/REVIEWING.md, \"Agent contract\".\n")
+	b.WriteString("# A change needs a release of the plugin: its hooks/agent-commands.ts copies this.\n")
 	for _, name := range agentCommands {
 		var out bytes.Buffer
 		c := &cli{stdin: strings.NewReader(""), stdout: &out, stderr: io.Discard}

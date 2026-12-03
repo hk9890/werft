@@ -26,10 +26,6 @@ changes:
   JSON. JSON may give the path of a lease key.
 - **Lease handover**: flag a `werft lease` that returns before the VM accepts an SSH login, or that
   opens a window without `--view`.
-- **Plugin release**: the hook of the `werft` plugin in claude-dev-tools keeps its own copy of the
-  agent command forms. `TestAgentSurface` in `cmd/werft/agentsurface_test.go` pins them in
-  `cmd/werft/testdata/agent-surface.golden`. Flag a PR body that does not say a plugin release is
-  due when the diff changes that file.
 
 ## Pipeline
 
@@ -75,7 +71,7 @@ The test layers are in [TESTING.md](TESTING.md).
 - Formatting and the checks of `.golangci.yml` belong to `mise run quality`; do not flag what it
   reports.
 - `mise run quality` also checks these rules; do not flag what it reports:
-  - a go-libvirt import outside `internal/virt/libvirt` (depguard);
+  - a go-libvirt import outside `internal/virt/libvirt`, in a file that is not a test (depguard);
   - a host-code `exec.Command` whose program is the literal `virsh` or `sudo`, also as a path
     (`internal/repocheck`);
   - a home or mount path, a `user`, `username` or `User` value, or a GitHub repository that is not
