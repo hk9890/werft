@@ -18,7 +18,12 @@ func (c *cli) cmdHelp(args []string) error {
 	}
 	switch fs.NArg() {
 	case 0:
-		c.output(helpJSON(), func(w io.Writer) { _, _ = fmt.Fprint(w, usage()) })
+		// helpJSON runs every handler up to parseFlags: only --json needs it.
+		if c.json {
+			c.writeJSON(helpJSON())
+		} else {
+			_, _ = fmt.Fprint(c.stdout, usage())
+		}
 		return nil
 	case 1:
 		cmd, ok := lookup(fs.Arg(0))
@@ -32,7 +37,9 @@ func (c *cli) cmdHelp(args []string) error {
 
 // commandJSON is a command in werft --json help. The hook of the werft
 // plugin reads agent, and boolean and user_only of each flag, to let an
-// agent run the agent commands: a rename makes it ask for each one.
+// agent run the agent commands: a rename makes it ask for each one. The
+// help words -h, --help and -help, which every command reads, are not
+// listed as flags.
 type commandJSON struct {
 	Name    string     `json:"name"`
 	Args    string     `json:"args"`
@@ -45,7 +52,9 @@ type flagJSON struct {
 	Name    string `json:"name"`
 	Usage   string `json:"usage"`
 	Default string `json:"default"`
-	// Boolean is a flag that takes no next word: only =true or =false.
+	// Boolean is a flag that takes no next word. A command flag also takes
+	// =<value>, any value strconv.ParseBool reads; a global flag is only
+	// the exact word.
 	Boolean  bool `json:"boolean"`
 	UserOnly bool `json:"user_only"`
 }
@@ -75,7 +84,7 @@ func commandHelpJSON(cmd command, fs *flag.FlagSet) commandJSON {
 // globalFlagsJSON are the flags werft takes before or after any command:
 // globalFlags reads them, as the exact word.
 var globalFlagsJSON = []flagJSON{
-	{Name: "json", Usage: "print one JSON document on stdout; progress and logs go to stderr", Default: "false", Boolean: true},
+	{Name: "json", Usage: "print one JSON document on stdout", Default: "false", Boolean: true},
 }
 
 // flagsOf returns the flag set of cmd: its handler stops at parseFlags.

@@ -48,7 +48,8 @@ type command struct {
 	args    string
 	summary string
 	// agent is set for a command that an agent may run without a question,
-	// with any arguments, and harm no lease of another agent: the commands
+	// with any arguments but its userFlags, and harm no lease of another
+	// agent: the commands
 	// guide.txt names. The hook of the werft plugin reads it from
 	// werft --json help, and checks the owner only for lease, extend and
 	// release, by name. A new command that makes, extends or destroys a

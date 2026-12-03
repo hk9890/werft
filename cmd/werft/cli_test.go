@@ -145,6 +145,7 @@ func TestHelpJSONMarksTheAgentSurface(t *testing.T) {
 			flags[cmd.Name+" "+f.Name] = f
 		}
 	}
+	slices.Sort(agent)
 	if want := guideAgentCommands(t); !slices.Equal(agent, want) {
 		t.Errorf("agent commands = %v; guide.txt names %v", agent, want)
 	}
@@ -167,13 +168,20 @@ func TestHelpJSONMarksTheAgentSurface(t *testing.T) {
 		t.Errorf("global flags = %+v; want json, boolean", doc.Flags)
 	}
 
-	var lease commandJSON
-	if err := json.Unmarshal([]byte(runCLI("", false, "--json", "help", "lease").stdout), &lease); err != nil {
-		t.Fatal(err)
+	for _, cmd := range commands {
+		for _, name := range cmd.userFlags {
+			if _, ok := flags[cmd.name+" "+name]; !ok {
+				t.Errorf("userFlags of %s names %q, which is no flag of it", cmd.name, name)
+			}
+		}
 	}
-	for _, cmd := range doc.Commands {
-		if cmd.Name == "lease" && !reflect.DeepEqual(cmd, lease) {
-			t.Errorf("werft --json help lease = %+v; the list gives %+v", lease, cmd)
+	for _, listed := range doc.Commands {
+		var one commandJSON
+		if err := json.Unmarshal([]byte(runCLI("", false, "--json", "help", listed.Name).stdout), &one); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(listed, one) {
+			t.Errorf("werft --json help %s = %+v; the list gives %+v", listed.Name, one, listed)
 		}
 	}
 }
