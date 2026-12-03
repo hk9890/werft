@@ -74,6 +74,8 @@ The test layers are in [TESTING.md](TESTING.md).
 
 - Formatting and the checks of `.golangci.yml` belong to `mise run quality`; do not flag what it
   reports.
-- `mise run quality` also fails on a go-libvirt import outside `internal/virt/libvirt` (depguard),
-  and on a host-code `exec.Command` of `virsh` or `sudo`, a value that is not generic, and a broken
-  doc link, anchor, path or mise task (the tests in `internal/repocheck`).
+- `mise run quality` also checks these rules; do not flag what it reports:
+  - a go-libvirt import outside `internal/virt/libvirt` (depguard);
+  - a host-code `exec.Command` of `virsh` or `sudo` (`internal/repocheck`);
+  - a value that is not generic (`internal/repocheck`);
+  - a broken doc link, anchor, path or mise task (`internal/repocheck`).

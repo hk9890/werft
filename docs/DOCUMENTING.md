@@ -38,10 +38,14 @@ conflict, this file wins.
 
 ## Before you land a doc change
 
-Run `mise run docs:check`; `mise run quality` runs it too. It fails on a relative link or `#anchor`
-that resolves to no file or heading, a `mise run` of a task that `.mise.toml` lacks, and a
-backticked path under `cmd/`, `internal/`, `docs/`, `examples/`, `scripts/` or `.github/` that does
-not exist. It reads no path in `CHANGELOG.md`, which is history.
+Run `mise run docs:check`; `mise run quality` runs it too. It fails on:
+
+- a relative link or `#anchor` that resolves to no file or heading;
+- a `mise run` of a task that `.mise.toml` lacks;
+- a backticked path under `cmd/`, `internal/`, `docs/`, `examples/`, `scripts/` or `.github/` that
+  does not exist.
+
+It reads no path in `CHANGELOG.md`, which is history.
 
 Check by hand:
 
