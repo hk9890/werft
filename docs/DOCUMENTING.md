@@ -16,7 +16,9 @@ conflict, this file wins.
 
 - [user-guide/](user-guide/README.md) owns what a user of werft does and sees. Write it for someone
   who installed werft and never opens this repository: no source path, no symbol, no `mise` task.
-  Name a file or a key only when the user opens or sets it.
+  Name a file or a key only when the user opens or sets it. One exception:
+  ["Where werft keeps state"](user-guide/configuration.md#where-werft-keeps-state) lists every
+  file werft writes, because OVERVIEW.md and MONITORING.md link to it.
   [cmd/werft/guide.txt](../cmd/werft/guide.txt) owns what an agent that leases a VM needs; link to
   `werft guide`, and do not repeat it.
 - [CHANGELOG.md](../CHANGELOG.md) owns what changed for the user in each release; its section is
@@ -29,8 +31,8 @@ conflict, this file wins.
 
 - How a mechanic works and why: the doc comment of its package or symbol. A design document restated
   the code, and nearly every code change had to edit both.
-- A decision that is hard to reverse, or a scope that werft refuses: a record in
-  [decisions/](decisions/).
+- A decision that is hard to reverse: a record in [decisions/](decisions/). The scopes that werft
+  refuses are in [user-guide/concepts.md](user-guide/concepts.md#what-werft-is-not).
 - An open question, a work item, a plan step or a roadmap: an issue
   ([CHANGE-WORKFLOW.md](CHANGE-WORKFLOW.md#issues)). The docs hold the target state, not the backlog.
 
