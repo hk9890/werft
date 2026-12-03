@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -153,4 +154,29 @@ func (p prompter) ReadSecret(prompt string) (string, error) {
 		return "", failure.Wrap(failure.SecretUnavailable, err, "%s", prompt)
 	}
 	return v, nil
+}
+
+// sshAnswers makes the probe of werft start: true when sshd in the build VM
+// domain lets the user in with the werft ssh_config, as the boot step of
+// provision asks. The disk is then open already. A missing ssh_config, as
+// before the first provision, gives false.
+func sshAnswers(ctx context.Context, h virt.Hypervisor, domain string) func() bool {
+	return func() bool {
+		dir, err := state.Root()
+		if err != nil {
+			return false
+		}
+		u, err := user.Current()
+		if err != nil {
+			return false
+		}
+		sh := guest.OpenSSH{Config: dir.SSHConfig()}
+		cid, ips := virt.DomainAddresses(h, domain)
+		for _, host := range append([]string{cid}, ips...) {
+			if host != "" && sh.Run(ctx, guest.Addr{User: u.Username, Host: host}, "true", nil, io.Discard, io.Discard) == nil {
+				return true
+			}
+		}
+		return false
+	}
 }

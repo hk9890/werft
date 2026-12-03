@@ -108,11 +108,16 @@ func (c *cli) cmdStart(args []string) error {
 	defer func() { _ = h.Close() }()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	var opened func() bool
+	if c.diskOpened != nil {
+		opened = c.diskOpened(ctx, h, name)
+	}
 	started, err := lifecycle.Start(lifecycle.Env{
 		Ctx: ctx, H: h,
 		DiskPassword: func() (secret.Spec, error) { return startDiskPasswordSpec(name) },
 		Secrets:      c.secretStore(), Terminal: prompter{c}, TTY: c.tty,
 		Lock: lockDomain, Sleep: c.sleep, Out: c.stderr,
+		EarlierViewer: c.earlierViewer, Opened: opened,
 	}, name)
 	stop()
 	if err != nil {
@@ -127,7 +132,7 @@ func (c *cli) cmdStart(args []string) error {
 			c.progress("virt-viewer attached: Shift+F11 fullscreen, Shift+F12 release cursor")
 		}
 	}
-	if started.LUKS && !started.AlreadyRunning && !started.Typed {
+	if started.LUKS && !started.AlreadyRunning && !started.Typed && !started.OpenedByHand {
 		if viewerOpen {
 			c.progress("The disk of %s asks for its password at the console; werft does not type it. Type it in the open viewer window", name)
 		} else {

@@ -149,6 +149,9 @@ type Started struct {
 	LUKS bool
 	// Typed is set when Start typed the disk password.
 	Typed bool
+	// OpenedByHand is set when the disk was open before Start typed:
+	// a person opened it at the console.
+	OpenedByHand bool
 	// Leases are the DHCP leases libvirt held before the start; WaitAddress
 	// waits for a newer one.
 	Leases []virt.DHCPLease
@@ -171,9 +174,15 @@ type Env struct {
 	TTY bool
 	// Lock takes the domain lock, so Start does not type at a console that
 	// provision or reset also types at.
-	Lock  func(domain string) (release func(), err error)
-	Sleep func(time.Duration)
-	Out   io.Writer
+	Lock func(domain string) (release func(), err error)
+	// EarlierViewer, when set, reports a viewer window that an earlier run
+	// left open on the domain: a person can type the disk password in it.
+	EarlierViewer func(domain string) bool
+	// Opened, when set, reports whether the disk of the started domain is
+	// open already, as when its sshd answers.
+	Opened func() bool
+	Sleep  func(time.Duration)
+	Out    io.Writer
 }
 
 func (e Env) printf(format string, args ...any) {
@@ -184,7 +193,8 @@ func (e Env) printf(format string, args ...any) {
 
 // Start starts the domain unless it runs already. A paused domain is a
 // conflict. No viewer opens. On a LUKS domain, Start reads the disk password
-// before the start and types it once at the console under the domain lock.
+// before the start and types it once at the console under the domain lock,
+// unless Opened reports the disk open already.
 func Start(e Env, name string) (Started, error) {
 	s, err := inspect(e.H, name)
 	if err != nil {
@@ -214,7 +224,16 @@ func Start(e Env, name string) (Started, error) {
 	if password == "" {
 		return s, nil
 	}
-	if err := steps.TypeDiskPassword(e.Ctx, e.H, name, password, e.Sleep, e.Out); err != nil {
+	if e.EarlierViewer != nil && e.EarlierViewer(name) {
+		e.printf("warning: a viewer from an earlier run is open on %s; type nothing in it while werft waits for the disk prompt", name)
+	}
+	err = steps.TypeDiskPasswordUnlessOpen(e.Ctx, e.H, name, password, e.Sleep, e.Out, e.Opened)
+	if errors.Is(err, console.ErrOpened) {
+		e.printf("The disk of %s was opened already, by hand; werft typed nothing", name)
+		s.OpenedByHand = true
+		return s, nil
+	}
+	if err != nil {
 		return s, failure.Wrap(failure.KindOf(err), err, "%s runs; look at its console, and type the disk password there if it asks: %s", name, steps.ViewerCommand(name))
 	}
 	s.Typed = true

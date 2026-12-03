@@ -140,7 +140,7 @@ func boot(r *pipeline.Run) error {
 	if r.Host.EarlierViewer(r.Domain) {
 		r.Printf("warning: a viewer from an earlier run is open on %s; type nothing in it while werft waits for the disk prompt", r.Domain)
 	}
-	err = typeDiskPassword(r.Ctx, r.H, r.Domain, r.Secret(pipeline.GuestPassword), r.Sleep, r.Out, func() bool { return r.Reach("true") })
+	err = TypeDiskPasswordUnlessOpen(r.Ctx, r.H, r.Domain, r.Secret(pipeline.GuestPassword), r.Sleep, r.Out, func() bool { return r.Reach("true") })
 	switch {
 	case errors.Is(err, console.ErrOpened):
 		r.LUKS = false
@@ -161,13 +161,14 @@ func boot(r *pipeline.Run) error {
 // gets progress, never the password. The error names no viewer: seal and
 // lease remove the domain after a failure.
 func TypeDiskPassword(ctx context.Context, h virt.Hypervisor, domain, password string, sleep func(time.Duration), out io.Writer) error {
-	return typeDiskPassword(ctx, h, domain, password, sleep, out, nil)
+	return TypeDiskPasswordUnlessOpen(ctx, h, domain, password, sleep, out, nil)
 }
 
-// typeDiskPassword is TypeDiskPassword that also asks opened, when set,
-// whether the disk is open already, and then types nothing and returns
-// console.ErrOpened.
-func typeDiskPassword(ctx context.Context, h virt.Hypervisor, domain, password string, sleep func(time.Duration), out io.Writer, opened func() bool) error {
+// TypeDiskPasswordUnlessOpen is TypeDiskPassword that also asks opened, when
+// set, whether the disk is open already, and then types nothing and returns
+// console.ErrOpened. The boot step and werft start use it: a person can have
+// opened the disk in a viewer window.
+func TypeDiskPasswordUnlessOpen(ctx context.Context, h virt.Hypervisor, domain, password string, sleep func(time.Duration), out io.Writer, opened func() bool) error {
 	_, _ = fmt.Fprintf(out, "Waiting for the disk password prompt of %s\n", domain)
 	p := console.DefaultPrompt
 	p.Sleep = sleep

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -29,7 +30,12 @@ type cli struct {
 	dial       func() (virt.Hypervisor, error)
 	// openViewer opens a detached viewer window on a domain.
 	openViewer func(domain string) error
-	sleep      func(time.Duration)
+	// earlierViewer reports a viewer window left open on a domain;
+	// diskOpened makes the probe that says whether the disk of a started
+	// build VM is open already. werft start uses both; nil skips them.
+	earlierViewer func(domain string) bool
+	diskOpened    func(ctx context.Context, h virt.Hypervisor, domain string) func() bool
+	sleep         func(time.Duration)
 	// secrets is the keyring and pass; nil means those of the host.
 	secrets secret.Store
 }
