@@ -29,6 +29,7 @@ internal/failure/          error kinds
 internal/ansi/             strip terminal escapes for the provision log
 internal/build/            version stamp (ldflags)
 internal/livetest/         helpers for live tests (build tag live)
+internal/repocheck/        tests of rules over the whole tree: docs, generic values, host commands
 scripts/release-notes      prints a CHANGELOG.md section as the release text
 scripts/third-party-licenses  prints THIRD_PARTY_LICENSES
 examples/recipe.toml       an example provision recipe

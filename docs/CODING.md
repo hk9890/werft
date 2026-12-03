@@ -70,7 +70,9 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   use the login `tester`, the stick label `KEYSTICK`, the `pass` entry `werft/guest-password` and
   URLs under `github.com/example/`, never the owner's real login, stick label, `pass` entry or
   private repositories: the repository is public. Links to werft's own repository and to
-  published repositories, such as `hk9890/claude-dev-tools`, stay real.
+  published repositories, such as `hk9890/claude-dev-tools`, stay real. `TestGenericValues` in
+  `internal/repocheck` fails on a home or mount path, a `user =` or `User:` value, or a GitHub
+  repository outside its allowlists.
 - **Guest assets**: put the file in `internal/guest/assets/`, add a `//go:embed` variable in
   `assets.go`, and add it to `Helpers()` when the `upload` step must copy it.
 

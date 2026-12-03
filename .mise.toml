@@ -117,9 +117,13 @@ rm -f coverage.out
 
 # ---- gates -----------------------------------------------------------------
 
+[tasks."docs:check"]
+description = "Check the links, anchors, repository paths and mise tasks of the tracked Markdown files"
+run = "go test -count=1 -run TestDocs ./internal/repocheck"
+
 [tasks.quality]
-description = "Pre-commit gate: fmt + vet + lint + tidy + licenses + build + release:check + unit tests. CI runs it."
-depends = ["fmt:check", "vet", "lint", "tidy:check", "licenses:check", "build", "release:check", "test"]
+description = "Pre-commit gate: fmt + vet + lint + tidy + licenses + build + release:check + docs:check + unit tests. CI runs it."
+depends = ["fmt:check", "vet", "lint", "tidy:check", "licenses:check", "build", "release:check", "docs:check", "test"]
 
 [tasks."quality:full"]
 description = "Pre-handoff gate: quality, then the live tests against qemu:///system"
