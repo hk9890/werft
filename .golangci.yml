@@ -14,3 +14,16 @@ linters:
     - ineffassign
     - unused
     - govet
+    - depguard
+  settings:
+    depguard:
+      rules:
+        libvirt:
+          # libvirt only through virt.Hypervisor: docs/CODING.md, "Where code goes".
+          files:
+            - "$all"
+            - "!$test"
+            - "!**/internal/virt/libvirt/**"
+          deny:
+            - pkg: github.com/digitalocean/go-libvirt
+              desc: call libvirt only through virt.Hypervisor (docs/CODING.md, "Where code goes")

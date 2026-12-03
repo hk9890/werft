@@ -38,9 +38,17 @@ conflict, this file wins.
 
 ## Before you land a doc change
 
-No tool checks the docs, and CI (`mise run quality`) does not read Markdown. Check by hand:
+Run `mise run docs:check`; `mise run quality` runs it too. It fails on:
 
-1. Every path you wrote exists in the tree: `ls <path>`.
-2. Every command you wrote runs, or is a task in `.mise.toml`: `mise tasks`.
-3. Every symbol you cited exists: `rg -n '<symbol>' cmd internal`.
-4. Every relative link and `#anchor` resolves to a file and a heading.
+- a relative link or `#anchor` that resolves to no file or heading;
+- a `mise run` of a task that `.mise.toml` lacks;
+- a backticked path under `cmd/`, `internal/`, `docs/`, `examples/`, `scripts/` or `.github/` that
+  does not exist.
+
+It reads no path in `CHANGELOG.md`, which is history.
+
+Check by hand:
+
+1. Every symbol you cited exists: `rg -n '<symbol>' cmd internal`.
+2. Every command you wrote that is not a `mise run` runs.
+3. Every path outside those directories, or not in backticks, exists: `ls <path>`.

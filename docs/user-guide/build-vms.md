@@ -16,7 +16,10 @@ Flags go before the VM name. Without a terminal, a command that asks needs `--ye
 `werft start` of a VM with an encrypted disk types the disk password once, when the recipe names a
 keyring item or a `pass` entry for it. When every named source fails, it asks at the terminal; an
 empty answer leaves the password to you at the VM console. Without a named source, `start` types
-nothing.
+nothing. After the first `provision`, `start` also checks from time to time whether the VM answers
+on SSH, and once more before it types: when you opened the disk yourself in a viewer window first,
+it types nothing. A virt-viewer window from an earlier run gives a warning; a virt-manager window
+does not. Type nothing in such a window while werft waits for the disk prompt.
 
 ## Reset points
 

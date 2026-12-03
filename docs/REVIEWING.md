@@ -26,12 +26,6 @@ changes:
   JSON. JSON may give the path of a lease key.
 - **Lease handover**: flag a `werft lease` that returns before the VM accepts an SSH login, or that
   opens a window without `--view`.
-- **Plugin release**: the hook of the `werft` plugin in claude-dev-tools keeps its own copy of the
-  agent command forms. Flag a PR body that does not say a plugin release is due when the diff
-  changes the list of agent commands (`images`, `lease`, `leases`, `extend`, `release`, `reap`,
-  `guide`, `help`), adds a flag to one, adds a flag that only the user may give, changes an `ssh`,
-  `scp` or `tar` form in `cmd/werft/guide.txt`, or changes the `id`, `owner` or `ssh_config` field
-  of `werft --json leases`.
 
 ## Pipeline
 
@@ -76,3 +70,11 @@ The test layers are in [TESTING.md](TESTING.md).
 
 - Formatting and the checks of `.golangci.yml` belong to `mise run quality`; do not flag what it
   reports.
+- `mise run quality` also checks these rules; do not flag what it reports:
+  - a go-libvirt import outside `internal/virt/libvirt`, in a file that is not a test (depguard);
+  - a host-code `exec.Command` whose program is the literal `virsh` or `sudo`, also as a path
+    (`internal/repocheck`);
+  - a home or mount path, a `user`, `username` or `User` value, or a GitHub repository that is not
+    generic (`internal/repocheck`);
+  - a broken doc link, anchor or `mise run` task, or a backticked path under `cmd/`, `internal/`,
+    `docs/`, `examples/`, `scripts/` or `.github/` that does not exist (`internal/repocheck`).

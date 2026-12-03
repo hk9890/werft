@@ -9,18 +9,22 @@ import (
 	"time"
 
 	"golang.org/x/term"
+
+	"github.com/hk9890/werft/internal/steps"
 )
 
 func main() {
 	c := &cli{
-		stdin:      os.Stdin,
-		stdout:     os.Stdout,
-		stderr:     os.Stderr,
-		tty:        term.IsTerminal(int(os.Stdin.Fd())),
-		readSecret: readPassword,
-		dial:       dialLibvirt,
-		openViewer: openViewer,
-		sleep:      time.Sleep,
+		stdin:         os.Stdin,
+		stdout:        os.Stdout,
+		stderr:        os.Stderr,
+		tty:           term.IsTerminal(int(os.Stdin.Fd())),
+		readSecret:    readPassword,
+		dial:          dialLibvirt,
+		openViewer:    openViewer,
+		earlierViewer: steps.System{}.EarlierViewer,
+		diskOpened:    sshAnswers,
+		sleep:         time.Sleep,
 	}
 	os.Exit(c.run(os.Args[1:]))
 }

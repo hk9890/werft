@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"image"
@@ -15,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/console"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/virt"
@@ -48,6 +50,12 @@ type lifecycleHost struct {
 	answerErr error
 	// keysAtView is the number of keys sent before each viewer opened.
 	keysAtView []int
+	// sshAnswersAt is the number of screenshots from which the probe of
+	// start sees an open disk, 0 for never; shots counts the screenshots of
+	// the prompt screen. oldViewer is a viewer window that an earlier run
+	// left open.
+	sshAnswersAt, shots int
+	oldViewer           bool
 }
 
 func newLifecycleHost(t *testing.T) *lifecycleHost {
@@ -79,7 +87,7 @@ func (lh *lifecycleHost) run(args ...string) result {
 		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut,
 		dial: func() (virt.Hypervisor, error) {
 			if lh.screen {
-				return promptScreen{lh.fake}, nil
+				return promptScreen{lh.fake, &lh.shots}, nil
 			}
 			return lh.fake, nil
 		},
@@ -96,6 +104,10 @@ func (lh *lifecycleHost) run(args ...string) result {
 			lh.keysAtView = append(lh.keysAtView, len(lh.fake.SentKeys(domain)))
 			lh.viewed = append(lh.viewed, domain)
 			return lh.viewErr
+		},
+		earlierViewer: func(string) bool { return lh.oldViewer },
+		diskOpened: func(context.Context, virt.Hypervisor, string) func() bool {
+			return func() bool { return lh.sshAnswersAt > 0 && lh.shots >= lh.sshAnswersAt }
 		},
 	}
 	code := c.run(args)
@@ -230,12 +242,17 @@ func TestStartTellsAboutTheDiskPassword(t *testing.T) {
 }
 
 // promptScreen shows a console that is not blank: the disk password prompt.
-type promptScreen struct{ *virttest.Fake }
+// promptScreen shows a still prompt and counts its screenshots in shots.
+type promptScreen struct {
+	*virttest.Fake
+	shots *int
+}
 
 func (s promptScreen) Screenshot(domain string, w io.Writer) (string, error) {
 	if _, err := s.Fake.Screenshot(domain, io.Discard); err != nil {
 		return "", err
 	}
+	*s.shots++
 	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
 	img.Set(1, 1, color.White)
 	return "image/png", png.Encode(w, img)
@@ -291,6 +308,49 @@ func TestStartTypesTheDiskPasswordFromTheKeyring(t *testing.T) {
 
 	if r := lh.run("start", "vm1"); r.code != 0 || len(lh.fake.SentKeys("vm1")) != 3 {
 		t.Errorf("start of a running LUKS VM = %+v; it is unlocked already", r)
+	}
+}
+
+func TestStartTypesNothingOnADiskOpenedByHand(t *testing.T) {
+	lh := newLifecycleHost(t)
+	lh.setLUKS(t)
+	writeRecipe(t)
+	lh.secrets, lh.screen, lh.sshAnswersAt = keyring("kr"), true, 1
+	r := lh.run("start", "vm1")
+	if keys := lh.fake.SentKeys("vm1"); r.code != 0 || len(keys) != 0 {
+		t.Errorf("start of a LUKS VM opened by hand = %+v, keys %v; want exit 0 and no key", r, keys)
+	}
+
+	// sshd answers only once the screen has settled, after the last probe
+	// of the wait: the probe before the typing still sees it.
+	late := newLifecycleHost(t)
+	late.setLUKS(t)
+	late.secrets, late.screen, late.sshAnswersAt = keyring("kr"), true, console.DefaultPrompt.Still+1
+	if r := late.run("start", "vm1"); r.code != 0 || len(late.fake.SentKeys("vm1")) != 0 || !strings.Contains(r.stderr, "werft typed nothing") {
+		t.Errorf("start with sshd up after the wait = %+v, keys %v; want no key", r, late.fake.SentKeys("vm1"))
+	}
+	if !strings.Contains(r.stderr, "The disk of vm1 was opened already, by hand; werft typed nothing") || strings.Contains(r.stderr, "werft does not type it") {
+		t.Errorf("start of a LUKS VM opened by hand = %+v", r)
+	}
+}
+
+func TestStartWarnsAboutAViewerFromAnEarlierRun(t *testing.T) {
+	lh := newLifecycleHost(t)
+	lh.setLUKS(t)
+	writeRecipe(t)
+	lh.secrets, lh.screen, lh.oldViewer = keyring("kr"), true, true
+	r := lh.run("start", "vm1")
+	if r.code != 0 || len(lh.fake.SentKeys("vm1")) != 3 {
+		t.Errorf("start of a LUKS VM = %+v; want the password typed once", r)
+	}
+	if !strings.Contains(r.stderr, "warning: a viewer from an earlier run is open on vm1") {
+		t.Errorf("start with an earlier viewer = %+v; want the warning", r)
+	}
+	lh2 := newLifecycleHost(t)
+	lh2.setLUKS(t)
+	lh2.secrets, lh2.screen = keyring("kr"), true
+	if r := lh2.run("start", "vm1"); strings.Contains(r.stderr, "earlier run") {
+		t.Errorf("start without an earlier viewer = %+v; want no warning", r)
 	}
 }
 
