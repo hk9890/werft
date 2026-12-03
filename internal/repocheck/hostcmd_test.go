@@ -11,9 +11,9 @@ import (
 )
 
 // TestHostCodeRunsNoVirshOrSudo fails on an exec.Command or
-// exec.CommandContext in host code whose program is the literal "virsh" or
-// "sudo": werft reaches libvirt only through virt.Hypervisor, and runs
-// unprivileged.
+// exec.CommandContext in host code whose program is a string literal that
+// names virsh or sudo, also by its path: werft reaches libvirt only through
+// virt.Hypervisor, and runs unprivileged.
 func TestHostCodeRunsNoVirshOrSudo(t *testing.T) {
 	fset := token.NewFileSet()
 	for _, path := range tracked(t, "cmd/*.go", "internal/*.go") {
@@ -25,7 +25,7 @@ func TestHostCodeRunsNoVirshOrSudo(t *testing.T) {
 			t.Fatal(err)
 		}
 		ast.Inspect(f, func(n ast.Node) bool {
-			if name, pos, ok := execName(n); ok && (name == "virsh" || name == "sudo") {
+			if name, pos, ok := execName(n); ok && (filepath.Base(name) == "virsh" || filepath.Base(name) == "sudo") {
 				t.Errorf("%s:%d: runs %s; see docs/CODING.md, \"Where code goes\" and \"Act only on test domains\"", path, fset.Position(pos).Line, name)
 			}
 			return true

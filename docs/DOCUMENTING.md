@@ -51,3 +51,4 @@ Check by hand:
 
 1. Every symbol you cited exists: `rg -n '<symbol>' cmd internal`.
 2. Every command you wrote that is not a `mise run` runs.
+3. Every path outside those directories, or not in backticks, exists: `ls <path>`.

@@ -12,8 +12,9 @@ import (
 // root is the top of the checkout: this package is internal/repocheck.
 const root = "../.."
 
-// tracked returns the tracked files under root that match the pathspecs,
-// as paths relative to root.
+// tracked returns the tracked files under root that match the pathspecs
+// and are on disk, as paths relative to root. The test cache cannot see a
+// new tracked file, so mise run docs:check runs these tests with -count=1.
 func tracked(t *testing.T, pathspecs ...string) []string {
 	t.Helper()
 	out, err := exec.Command("git", append([]string{"-C", root, "ls-files", "-z", "--"}, pathspecs...)...).Output()
@@ -22,7 +23,7 @@ func tracked(t *testing.T, pathspecs ...string) []string {
 	}
 	var files []string
 	for _, f := range strings.Split(strings.TrimRight(string(out), "\x00"), "\x00") {
-		if f != "" {
+		if _, err := os.Stat(filepath.Join(root, f)); f != "" && err == nil {
 			files = append(files, f)
 		}
 	}

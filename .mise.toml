@@ -118,8 +118,9 @@ rm -f coverage.out
 # ---- gates -----------------------------------------------------------------
 
 [tasks."docs:check"]
-description = "Check the links, anchors, repository paths and mise tasks of the tracked Markdown files"
-run = "go test -count=1 -run TestDocs ./internal/repocheck"
+description = "Check the docs, the generic values and the host commands over the tracked files (internal/repocheck)"
+# -count=1: the test cache cannot see a new tracked file.
+run = "go test -count=1 ./internal/repocheck"
 
 [tasks.quality]
 description = "Pre-commit gate: fmt + vet + lint + tidy + licenses + build + release:check + docs:check + unit tests. CI runs it."

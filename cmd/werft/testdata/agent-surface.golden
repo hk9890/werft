@@ -11,6 +11,8 @@ command help
 lease field id
 lease field owner
 lease field ssh_config
+guide commands - Use only werft images, lease, leases, extend, release, reap, guide and help. Never run werft start, stop, reset, snapshot, seal, provision, prepare or migrate: they change the user's build VMs.
+guide ssh         the ssh command, such as: ssh -F <ssh_config> <id>
 guide ssh -F <ssh_config> <id> 'uname -a'
 guide ssh -F <ssh_config> <id> 'sudo -n apt-get update && sudo -n apt-get install -y curl'
 guide ssh -F <ssh_config> <id> '$SHELL -ic "mise ls"'

@@ -6,25 +6,25 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"unicode"
 )
 
 var (
 	mdLink     = regexp.MustCompile(`\]\(([^)\s]+)\)`)
 	inlineCode = regexp.MustCompile("`([^`]+)`")
-	miseRun    = regexp.MustCompile(`\bmise run ([A-Za-z][A-Za-z0-9:_.-]*)`)
+	miseRun    = regexp.MustCompile(`\bmise run ([A-Za-z](?:[A-Za-z0-9:_.-]*[A-Za-z0-9_-])?)`)
 	miseTask   = regexp.MustCompile(`(?m)^\[tasks\.(?:"([^"]+)"|([A-Za-z0-9_-]+))\]`)
 	heading    = regexp.MustCompile(`^#{1,6} +(.+?) *#*$`)
 	// repoPath is a backticked path that the docs check: the other
 	// backticked tokens, such as Go import paths and pass entries, give
 	// false hits.
-	repoPath = regexp.MustCompile(`^(?:cmd|internal|docs|examples|scripts|\.github)/[^\s*<>{}$]*$`)
+	repoPath = regexp.MustCompile(`^(?:cmd|internal|docs|examples|scripts|\.github)/[^\s*<>{}$#:]*$`)
 )
 
 // TestDocs fails on a relative link or #anchor in a tracked Markdown file
 // that resolves to no tracked file or heading, a mise run of a task that
 // .mise.toml lacks, and a backticked repository path that does not exist.
-// CHANGELOG.md is history: its paths are not checked. mise run docs:check
-// runs it alone.
+// CHANGELOG.md is history, and is not read.
 func TestDocs(t *testing.T) {
 	files := tracked(t, ".")
 	exists := map[string]bool{}
@@ -43,7 +43,7 @@ func TestDocs(t *testing.T) {
 		}
 		return anchors[file]
 	}
-	for _, file := range tracked(t, "*.md") {
+	for _, file := range tracked(t, "*.md", ":!CHANGELOG.md") {
 		text, _ := read(t, file)
 		fence := false
 		for i, line := range strings.Split(text, "\n") {
@@ -63,7 +63,7 @@ func TestDocs(t *testing.T) {
 			}
 			for _, m := range inlineCode.FindAllStringSubmatch(line, -1) {
 				p := strings.TrimRight(m[1], "/")
-				if file != "CHANGELOG.md" && repoPath.MatchString(m[1]) && !exists[p] {
+				if repoPath.MatchString(m[1]) && !strings.HasSuffix(m[1], "/...") && !exists[p] {
 					bad(fmt.Sprintf("path %s does not exist", m[1]), "Before you land a doc change")
 				}
 			}
@@ -100,8 +100,8 @@ func miseTasks(t *testing.T) map[string]bool {
 }
 
 // headingAnchors are the anchors GitHub gives the headings of a Markdown
-// text: lower case, punctuation dropped, spaces as hyphens, and -1, -2 on a
-// repeat.
+// text: lower case, punctuation and symbols dropped (letters, numbers and
+// marks stay), spaces as hyphens, and -1, -2 on a repeat.
 func headingAnchors(text string) map[string]bool {
 	anchors := map[string]bool{}
 	seen := map[string]int{}
@@ -119,7 +119,7 @@ func headingAnchors(text string) map[string]bool {
 			switch {
 			case r == ' ':
 				b.WriteRune('-')
-			case r == '-' || r == '_' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r > 127:
+			case r == '-' || r == '_' || unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r):
 				b.WriteRune(r)
 			}
 		}

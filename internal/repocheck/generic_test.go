@@ -11,9 +11,9 @@ import (
 // it holds in group 1. Only stand-ins are allowed, so the test names no real
 // value.
 var (
-	homeDir   = regexp.MustCompile(`/home/([A-Za-z0-9_.$-]+)/`)
+	homeDir   = regexp.MustCompile(`/home/([A-Za-z0-9_.$-]+)(?:/|\b)`)
 	mediaDir  = regexp.MustCompile(`/media/([A-Za-z0-9_.$-]+)/`)
-	userKey   = regexp.MustCompile(`\b(?:user = |User: )"([^"]*)"`)
+	userKey   = regexp.MustCompile(`\b(?:user|username|User)\s*[=:]\s*"([^"]*)"`)
 	githubURL = regexp.MustCompile(`github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
 	// goTool is a Go tool that .mise.toml installs: a published module.
 	goTool = regexp.MustCompile(`"go:github\.com/([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+)`)
@@ -51,7 +51,7 @@ func TestGenericValues(t *testing.T) {
 				}
 			}
 			for _, m := range userKey.FindAllStringSubmatch(line, -1) {
-				if !slices.Contains(genericUsers, m[1]) {
+				if !slices.Contains(genericUsers, m[1]) && !strings.HasPrefix(m[1], "<") {
 					bad(m[0])
 				}
 			}

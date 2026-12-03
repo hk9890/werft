@@ -24,7 +24,8 @@ const agentSurfaceGolden = "testdata/agent-surface.golden"
 
 // TestAgentSurface pins what the hook of the werft plugin copies: the agent
 // commands and their flags, the id, owner and ssh_config fields of a lease,
-// and the ssh, scp and tar forms of guide.txt. A change here needs a release
+// and the agent command sentence and the ssh, scp and tar forms of
+// guide.txt. A change here needs a release
 // of the plugin.
 func TestAgentSurface(t *testing.T) {
 	got := agentSurface(t)
@@ -80,9 +81,20 @@ func agentSurface(t *testing.T) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, line := range strings.Split(string(guide), "\n") {
+	lines := strings.Split(string(guide), "\n")
+	for i, line := range lines {
 		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "ssh -F") || strings.HasPrefix(line, "scp -F") || strings.HasPrefix(line, "tar ") {
+		if strings.HasPrefix(line, "- Use only werft ") {
+			sentence := []string{line}
+			for _, next := range lines[i+1:] {
+				if next = strings.TrimSpace(next); next == "" || strings.HasPrefix(next, "- ") {
+					break
+				}
+				sentence = append(sentence, next)
+			}
+			fmt.Fprintf(&b, "guide commands %s\n", strings.Join(sentence, " "))
+		}
+		if strings.Contains(line, "ssh -F") || strings.Contains(line, "scp -F") || strings.HasPrefix(line, "tar ") {
 			fmt.Fprintf(&b, "guide %s\n", line)
 		}
 	}

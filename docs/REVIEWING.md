@@ -76,6 +76,9 @@ The test layers are in [TESTING.md](TESTING.md).
   reports.
 - `mise run quality` also checks these rules; do not flag what it reports:
   - a go-libvirt import outside `internal/virt/libvirt` (depguard);
-  - a host-code `exec.Command` of `virsh` or `sudo` (`internal/repocheck`);
-  - a value that is not generic (`internal/repocheck`);
-  - a broken doc link, anchor, path or mise task (`internal/repocheck`).
+  - a host-code `exec.Command` whose program is the literal `virsh` or `sudo`, also as a path
+    (`internal/repocheck`);
+  - a home or mount path, a `user`, `username` or `User` value, or a GitHub repository that is not
+    generic (`internal/repocheck`);
+  - a broken doc link, anchor or `mise run` task, or a backticked path under `cmd/`, `internal/`,
+    `docs/`, `examples/`, `scripts/` or `.github/` that does not exist (`internal/repocheck`).

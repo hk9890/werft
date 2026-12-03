@@ -176,6 +176,10 @@ func TypeDiskPasswordUnlessOpen(ctx context.Context, h virt.Hypervisor, domain, 
 	if err := console.WaitForPrompt(ctx, h, domain, p); err != nil {
 		return err
 	}
+	// The wait asks opened only now and then: ask once more before typing.
+	if opened != nil && opened() {
+		return console.ErrOpened
+	}
 	_, _ = fmt.Fprintf(out, "Typing the disk password of %s at its console\n", domain)
 	return console.Type(h, domain, password)
 }
