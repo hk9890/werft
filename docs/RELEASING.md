@@ -83,7 +83,9 @@ mise run release:snapshot    # archives into dist/, publishes nothing, skips sig
    diff <(gh release view vX.Y.Z --json body -q .body) <(scripts/release-notes vX.Y.Z; echo)
    ```
 
-   When the body differs, set it from the section. This needs no new dispatch:
+   When the body differs, set it from the section. This needs no new dispatch, and does not move the
+   tag. When nobody edited the section or the body since the tag, the workflow has a defect: fix it
+   for the next release.
 
    ```bash
    scripts/release-notes vX.Y.Z > /tmp/werft-notes-vX.Y.Z.md &&
@@ -95,7 +97,7 @@ runs on, and GoReleaser needs the checked-out commit to be the tagged one. To fi
 workflow for a tag: land the fix by PR, then repeat step 3 on the new `origin/main`. Repeat
 step 4 with `tag -f -a` and `git push -f origin vX.Y.Z`, so the tag moves inside `"$WT"` and the
 worktree is removed. Then repeat steps 5 and 6. A second dispatch on the same tag replaces its
-assets (`release.replace_existing_artifacts`) but keeps its body.
+assets (`release.replace_existing_artifacts`) and its body (`release.mode`).
 
 ## What goes in the CHANGELOG section
 

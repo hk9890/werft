@@ -60,9 +60,10 @@ signs:
     output: true
 
 release:
-  # Re-dispatching against an existing tag replaces its assets instead of
-  # failing (docs/RELEASING.md).
+  # Re-dispatching against an existing tag replaces its assets and its body
+  # instead of failing (docs/RELEASING.md).
   replace_existing_artifacts: true
+  mode: replace
 
 # The release notes are the version's CHANGELOG.md section, passed with
 # --release-notes (scripts/release-notes), not a commit list. The changelog
