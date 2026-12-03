@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -182,6 +183,24 @@ func TestHelpJSONMarksTheAgentSurface(t *testing.T) {
 		}
 		if !reflect.DeepEqual(listed, one) {
 			t.Errorf("werft --json help %s = %+v; the list gives %+v", listed.Name, one, listed)
+		}
+	}
+}
+
+// TestHelpJSONDoesNoWork runs werft --json help with empty state and config
+// directories: it runs every handler up to parseFlags, so a handler that
+// works before it writes there. One that dials libvirt there panics, as
+// flagsOf gives it no dial.
+func TestHelpJSONDoesNoWork(t *testing.T) {
+	state, config := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	if r := runCLI("", false, "--json", "help"); r.code != 0 {
+		t.Fatalf("werft --json help = %+v", r)
+	}
+	for _, dir := range []string{state, config} {
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("werft --json help wrote %v into %s; a handler works before parseFlags", entries, dir)
 		}
 	}
 }

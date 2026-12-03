@@ -193,7 +193,9 @@ func (c *cli) output(v any, text func(w io.Writer)) {
 }
 
 // parseFlags parses the flags of command name. -h prints the command's usage,
-// as JSON with --json, and ends the command with errHelpShown.
+// as JSON with --json, and ends the command with errHelpShown. With
+// c.describe set, it hands the flag set to describe and ends the command
+// the same way: werft --json help reads the flags of each command so.
 func (c *cli) parseFlags(fs *flag.FlagSet, name string, args []string) error {
 	fs.SetOutput(io.Discard)
 	if c.describe != nil {
