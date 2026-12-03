@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
 	"os"
 	"reflect"
 	"slices"
@@ -183,6 +184,25 @@ func TestHelpJSONMarksTheAgentSurface(t *testing.T) {
 		}
 		if !reflect.DeepEqual(listed, one) {
 			t.Errorf("werft --json help %s = %+v; the list gives %+v", listed.Name, one, listed)
+		}
+	}
+}
+
+// TestOwnerCommandFlags pins the flags of the commands whose lease or owner
+// the hook of the werft plugin checks: it knows only --owner and the lease
+// id. A new flag that changes which lease or owner the command acts on must
+// be in userFlags, or the hook needs an owner rule for it first.
+func TestOwnerCommandFlags(t *testing.T) {
+	for name, want := range map[string][]string{
+		"lease":   {"cpus", "desktop", "for", "memory", "owner", "stock", "tier", "view"},
+		"extend":  {"for"},
+		"release": {"owner"},
+	} {
+		cmd, _ := lookup(name)
+		var got []string
+		flagsOf(cmd).VisitAll(func(f *flag.Flag) { got = append(got, f.Name) })
+		if !slices.Equal(got, want) {
+			t.Errorf("werft %s has the flags %v, not %v: decide whether a new flag changes which lease or owner it acts on; then add it to userFlags, or give the hook of the werft plugin an owner rule for it first, and update this list", name, got, want)
 		}
 	}
 }
