@@ -3,6 +3,9 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"flag"
+	"os"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -120,6 +123,121 @@ func TestUsageAlignsSummaries(t *testing.T) {
 			t.Errorf("longest command %s is not alone on the line above its summary: %q", cmd.name, lines[i-1])
 		}
 	}
+}
+
+// TestHelpJSONMarksTheAgentSurface checks what the hook of the werft plugin
+// reads from werft --json help: the agent commands, which are those
+// guide.txt names, and the kind and the user-only mark of each flag.
+func TestHelpJSONMarksTheAgentSurface(t *testing.T) {
+	r := runCLI("", false, "--json", "help")
+	var doc struct {
+		Commands []commandJSON
+		Flags    []flagJSON
+	}
+	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil || r.code != 0 {
+		t.Fatalf("werft --json help = %+v: %v", r, err)
+	}
+	var agent []string
+	flags := map[string]flagJSON{}
+	for _, cmd := range doc.Commands {
+		if cmd.Agent {
+			agent = append(agent, cmd.Name)
+		}
+		for _, f := range cmd.Flags {
+			flags[cmd.Name+" "+f.Name] = f
+		}
+	}
+	slices.Sort(agent)
+	if want := guideAgentCommands(t); !slices.Equal(agent, want) {
+		t.Errorf("agent commands = %v; guide.txt names %v", agent, want)
+	}
+	for name, want := range map[string]flagJSON{
+		"images prune":  {Boolean: true, UserOnly: true},
+		"images y":      {Boolean: true, UserOnly: true},
+		"images yes":    {Boolean: true, UserOnly: true},
+		"lease view":    {Boolean: true, UserOnly: true},
+		"lease desktop": {Boolean: true},
+		"lease owner":   {},
+		"lease for":     {},
+		"release owner": {},
+	} {
+		got, ok := flags[name]
+		if !ok || got.Boolean != want.Boolean || got.UserOnly != want.UserOnly {
+			t.Errorf("flag %s = %+v (listed %v); want boolean %v, user_only %v", name, got, ok, want.Boolean, want.UserOnly)
+		}
+	}
+	if len(doc.Flags) != 1 || doc.Flags[0].Name != "json" || !doc.Flags[0].Boolean {
+		t.Errorf("global flags = %+v; want json, boolean", doc.Flags)
+	}
+
+	for _, cmd := range commands {
+		for _, name := range cmd.userFlags {
+			if _, ok := flags[cmd.name+" "+name]; !ok {
+				t.Errorf("userFlags of %s names %q, which is no flag of it", cmd.name, name)
+			}
+		}
+	}
+	for _, listed := range doc.Commands {
+		var one commandJSON
+		if err := json.Unmarshal([]byte(runCLI("", false, "--json", "help", listed.Name).stdout), &one); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(listed, one) {
+			t.Errorf("werft --json help %s = %+v; the list gives %+v", listed.Name, one, listed)
+		}
+	}
+}
+
+// TestOwnerCommandFlags pins the flags of the commands whose lease or owner
+// the hook of the werft plugin checks: it knows only --owner and the lease
+// id. A new flag that changes which lease or owner the command acts on must
+// be in userFlags, or the hook needs an owner rule for it first.
+func TestOwnerCommandFlags(t *testing.T) {
+	for name, want := range map[string][]string{
+		"lease":   {"cpus", "desktop", "for", "memory", "owner", "stock", "tier", "view"},
+		"extend":  {"for"},
+		"release": {"owner"},
+	} {
+		cmd, _ := lookup(name)
+		var got []string
+		flagsOf(cmd).VisitAll(func(f *flag.Flag) { got = append(got, f.Name) })
+		if !slices.Equal(got, want) {
+			t.Errorf("werft %s has the flags %v, not %v: decide whether a new flag changes which lease or owner it acts on; then add it to userFlags, or give the hook of the werft plugin an owner rule for it first, and update this list", name, got, want)
+		}
+	}
+}
+
+// TestHelpJSONDoesNoWork runs werft --json help with empty state and config
+// directories: it runs every handler up to parseFlags, so a handler that
+// works before it writes there. One that dials libvirt there panics, as
+// flagsOf gives it no dial.
+func TestHelpJSONDoesNoWork(t *testing.T) {
+	state, config := t.TempDir(), t.TempDir()
+	t.Setenv("XDG_STATE_HOME", state)
+	t.Setenv("XDG_CONFIG_HOME", config)
+	if r := runCLI("", false, "--json", "help"); r.code != 0 {
+		t.Fatalf("werft --json help = %+v", r)
+	}
+	for _, dir := range []string{state, config} {
+		if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+			t.Errorf("werft --json help wrote %v into %s; a handler works before parseFlags", entries, dir)
+		}
+	}
+}
+
+// guideAgentCommands are the commands of the sentence "Use only werft ..."
+// of guide.txt.
+func guideAgentCommands(t *testing.T) []string {
+	t.Helper()
+	text := strings.Join(strings.Fields(guide), " ")
+	_, after, ok := strings.Cut(text, "Use only werft ")
+	sentence, _, _ := strings.Cut(after, ".")
+	if !ok {
+		t.Fatal("guide.txt has no sentence that starts with \"Use only werft\"")
+	}
+	names := strings.Split(strings.ReplaceAll(sentence, " and ", ", "), ", ")
+	slices.Sort(names)
+	return names
 }
 
 func TestHelpJSON(t *testing.T) {
