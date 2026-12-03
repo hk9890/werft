@@ -6,6 +6,32 @@ history readable from a checkout with no network.
 Each section is also the text of its release on the
 [GitHub Releases](https://github.com/hk9890/werft/releases) page.
 
+## v0.10.0
+
+- **`werft --json help` describes the agent surface.** Each command has
+  `agent`: whether an agent may run it. Each flag has `boolean` and
+  `user_only`: whether it takes no value, and whether only the user may
+  give it. A top-level `flags` list holds `--json`. The `werft` plugin of
+  claude-dev-tools reads these, so a new command or flag no longer needs a
+  new plugin. Before, the list of `werft --json help` gave only the name,
+  arguments and summary of each command.
+- **`werft start` types nothing into a disk that you opened yourself.** On
+  an encrypted build VM after its first `werft provision`, `start` checks
+  from time to time whether the VM answers on SSH, and once more before it
+  types. When it does, `start` says
+  that the disk was opened by hand and types nothing. A virt-viewer window
+  from an earlier run gives a warning. Before, `start` timed out after
+  180 s, or typed the disk password into the desktop. `werft provision`
+  also checks once more before it types.
+- **`werft seal` on a `-full` build VM names a step that works when the
+  reset point records no systemd version.** It tells you to run
+  `werft provision <name>` with a `detect-guest` step in the recipe. Before,
+  it named `werft prepare`, which refuses a `-full` VM.
+- **`werft snapshot` and `werft reset` on a VM whose disk is not qcow2 no
+  longer tell you to run `werft migrate`.** They say that the disk cannot
+  hold a reset point. Before, they named `werft migrate`, which refuses
+  that disk too.
+
 ## v0.9.1
 
 - **`werft lease --desktop` works on an image with systemd 255, such as
