@@ -112,12 +112,15 @@ func TestWaitForPackageManagerOnAnIdleMachine(t *testing.T) {
 	if got := w.read("log"); got != "snap wait system seed.loaded" {
 		t.Errorf("snap calls = %q, want the wait for the seeding", got)
 	}
-	data, err := os.ReadFile(w.conf)
-	if err != nil || string(data) != "DPkg::Lock::Timeout \"600\";\n" {
-		t.Errorf("lock-timeout file = %q, %v", data, err)
+	info, err := os.Stat(w.conf)
+	if err != nil {
+		t.Fatalf("no lock-timeout file: %v", err)
 	}
-	if info, err := os.Stat(w.conf); err != nil || info.Mode().Perm() != 0o644 {
-		t.Errorf("lock-timeout file mode = %v, %v; want 644, so every user can read it", info.Mode().Perm(), err)
+	if info.Mode().Perm() != 0o644 {
+		t.Errorf("lock-timeout file mode = %v, want 644, so every user can read it", info.Mode().Perm())
+	}
+	if data, _ := os.ReadFile(w.conf); string(data) != "DPkg::Lock::Timeout \"600\";\n" {
+		t.Errorf("lock-timeout file = %q", data)
 	}
 }
 
