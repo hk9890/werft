@@ -365,6 +365,9 @@ func TestPrepareWaitsForALeaseNotAVsockCID(t *testing.T) {
 	}
 }
 
+// oldLUKSMarker is the line werft v0.10.0 and earlier wrote.
+const oldLUKSMarker = "vm: the disk asks for the guest password at boot"
+
 // LUKSMark and DetectGuest change only their own lines; the user's text,
 // blank lines too, stays as it is.
 func TestPrepareKeepsTheBlankLinesOfTheDescription(t *testing.T) {
@@ -378,6 +381,8 @@ func TestPrepareKeepsTheBlankLinesOfTheDescription(t *testing.T) {
 		{"LUKS", notes, notes + "\n" + systemd259 + "\n" + domxml.LUKSMarker, true},
 		{"LUKS gone", notes + "\n" + domxml.LUKSMarker, notes + "\n" + systemd259, false},
 		{"empty, LUKS", "", systemd259 + "\n" + domxml.LUKSMarker, true},
+		{"old LUKS line", notes + "\n" + oldLUKSMarker, notes + "\n" + systemd259 + "\n" + domxml.LUKSMarker, true},
+		{"old LUKS line gone", notes + "\n" + oldLUKSMarker, notes + "\n" + systemd259, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

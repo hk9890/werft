@@ -41,8 +41,7 @@ const (
 )
 
 // world is a build VM on the fake hypervisor with a fake guest, host,
-// terminal and pass. Every action that matters lands in one log, in order,
-// as in vm_test.sh.
+// terminal and pass. Every action that matters lands in one log, in order.
 type world struct {
 	t     *testing.T
 	fake  *virttest.Fake

@@ -17,7 +17,7 @@ import (
 	"github.com/hk9890/werft/internal/virt"
 )
 
-// Labels and names that carry over from vm.
+// Reset point labels and names werft uses.
 const (
 	CleanInstall  = "clean-install"
 	ProvisionBase = "provision-base"

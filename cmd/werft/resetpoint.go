@@ -31,8 +31,7 @@ func (c *cli) lockedHypervisor(name string) (virt.Hypervisor, func(), error) {
 	return h, func() { _ = h.Close(); _ = lock.Release() }, nil
 }
 
-// nameAndLabel reads <name> [label]; the label defaults to clean-install,
-// as in vm.
+// nameAndLabel reads <name> [label]; the label defaults to clean-install.
 func nameAndLabel(fs *flag.FlagSet, command string) (name, label string, err error) {
 	if err := flagsBeforeNames(fs, command, "<name> [label]"); err != nil {
 		return "", "", err

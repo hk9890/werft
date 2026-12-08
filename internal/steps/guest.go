@@ -173,7 +173,7 @@ func (LUKSMark) Run(r *pipeline.Run) error {
 		r.Printf("The disk of %s asks for a password at boot; werft types the guest password there", r.Domain)
 		marker = domxml.LUKSMarker
 	}
-	return setDescriptionLine(r, func(l string) bool { return l == domxml.LUKSMarker }, marker)
+	return setDescriptionLine(r, domxml.IsLUKSMarker, marker)
 }
 
 const gdmConf = "/etc/gdm3/custom.conf"

@@ -147,13 +147,18 @@ func Interfaces(d *libvirtxml.Domain) []Interface {
 func Description(d *libvirtxml.Domain) string { return d.Description }
 
 // LUKSMarker is the line in a domain description that says the disk asks
-// for the guest password at boot. vm wrote the same line, so a migrated
-// domain keeps it. The description is libvirt's, not the disk's: a reset
-// keeps it, and a clone copies it.
-const LUKSMarker = "vm: the disk asks for the guest password at boot"
+// for the guest password at boot. The description is libvirt's, not the
+// disk's: a reset keeps it, and a clone copies it.
+const LUKSMarker = "werft: the disk asks for the guest password at boot"
+
+// oldLUKSMarker is the line werft v0.10.0 and earlier wrote. A reset point
+// keeps the description of its time, so reset and seal still meet it.
+const oldLUKSMarker = "vm: the disk asks for the guest password at boot"
+
+func IsLUKSMarker(line string) bool { return line == LUKSMarker || line == oldLUKSMarker }
 
 func HasLUKSMarker(description string) bool {
-	return slices.Contains(strings.Split(description, "\n"), LUKSMarker)
+	return slices.ContainsFunc(strings.Split(description, "\n"), IsLUKSMarker)
 }
 
 // systemdPrefix starts the line in a domain description that holds the
