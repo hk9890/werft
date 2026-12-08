@@ -34,11 +34,12 @@ type = "sudo-grant"
 type = "upload"
 
 # A fresh Ubuntu runs apt-daily right after boot, and its timers can start it
-# again later: wait for it once, then let apt-get wait on the lock.
+# again later: the wait stops the timers and waits the jobs out, and the EXIT
+# trap starts the timers again once the install is done.
 [[steps]]
 type = "run"
 family = "ubuntu"
-command = "bash -c '. ./wait-for-package-manager.sh && wait_for_package_manager' && sudo apt-get -o DPkg::Lock::Timeout=600 update && sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y git curl"
+command = "bash -c '. ./wait-for-package-manager.sh && trap resume_apt_timers EXIT && wait_for_package_manager && sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get install -y git curl'"
 
 [[steps]]
 type = "undo"

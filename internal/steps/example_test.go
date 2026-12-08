@@ -23,7 +23,7 @@ func TestExampleRecipeProvisions(t *testing.T) {
 		"^RevertSnapshot testvm provision-base$", "^StartDomain testvm$",
 		"^ssh sudo .*NOPASSWD:ALL.* sh 'tester' '/etc/sudoers.d/90-werft-provision'$",
 		"^ssh rm -rf '/tmp/werft-provision' && mkdir -p .* && tar -x",
-		"wait_for_package_manager' && sudo apt-get .*update && .*apt-get .*install -y git curl$",
+		"trap resume_apt_timers EXIT && wait_for_package_manager && sudo apt-get update && .*apt-get install -y git curl'$",
 		"^ssh sudo .*rm -f .* sh '/etc/sudoers.d/90-werft-provision'$",
 		"systemctl poweroff", "^DefineDomain testvm-full$", "^CreateSnapshot testvm-full clean$")
 }
