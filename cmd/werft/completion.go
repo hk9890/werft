@@ -38,9 +38,9 @@ var completers = map[string]string{
 	"shell":    "(zsh)",
 }
 
-// argToken is one bracket group of command.args: "<name>", "[label]",
-// "[--tier plain|full]".
-var argToken = regexp.MustCompile(`<[^>]*>|\[[^\]]*\]`)
+// argToken is one bracket group of command.args: "<name>", "<name>..."
+// for one or more, "[label]", "[--tier plain|full]".
+var argToken = regexp.MustCompile(`<[^>]*>(?:\.\.\.)?|\[[^\]]*\]`)
 
 // zshJSONFlag is the spec of --json, which globalFlags takes before and
 // after the command name.
@@ -55,6 +55,7 @@ func zshArguments(cmd command) ([]string, error) {
 	flagsFirst := true
 	for _, token := range argToken.FindAllString(cmd.args, -1) {
 		optional := token[0] == '['
+		token, repeated := strings.CutSuffix(token, "...")
 		inner := token[1 : len(token)-1]
 		if strings.HasPrefix(inner, "--") {
 			if position > 0 {
@@ -68,6 +69,10 @@ func zshArguments(cmd command) ([]string, error) {
 			return nil, failure.New(failure.Failed, "%s: no completion for argument %s", cmd.name, token)
 		}
 		position++
+		if repeated {
+			specs = append(specs, fmt.Sprintf("*:%s:%s", inner, action))
+			continue
+		}
 		colons := ":"
 		if optional {
 			colons = "::"

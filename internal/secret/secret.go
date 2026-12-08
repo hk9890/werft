@@ -148,3 +148,23 @@ func output(name string, args ...string) (string, error) {
 	out, err := exec.CommandContext(ctx, name, args...).Output()
 	return string(out), err
 }
+
+// Twice is a Terminal that asks each secret twice and fails with
+// failure.SecretUnavailable when the two answers differ. A batch reads a
+// secret once for all its runs, so a typo would fail every run, late.
+type Twice struct{ Terminal Terminal }
+
+func (t Twice) ReadSecret(prompt string) (string, error) {
+	v, err := t.Terminal.ReadSecret(prompt)
+	if err != nil || v == "" {
+		return v, err
+	}
+	again, err := t.Terminal.ReadSecret(prompt + ", again")
+	if err != nil {
+		return "", err
+	}
+	if again != v {
+		return "", failure.New(failure.SecretUnavailable, "the two answers to %q differ", prompt)
+	}
+	return v, nil
+}

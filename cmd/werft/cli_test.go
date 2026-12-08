@@ -306,15 +306,18 @@ func TestProvisionUsage(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"provision"}, "provision takes one build VM name"},
-		{[]string{"provision", "a", "b"}, "provision takes one build VM name"},
+		{[]string{"provision"}, "provision takes one or more build VM names"},
+		{[]string{"provision", "a", "b"}, "no recipe for a"},
+		{[]string{"provision", "a", "a"}, "a is named twice"},
+		{[]string{"provision", "a", "ubuntu-26-04-full"}, "provision its build VM, ubuntu-26-04"},
+		{[]string{"provision", "--key", "/media/tester/KEYSTICK", "a", "b"}, "--key takes one build VM"},
 		{[]string{"provision", "ubuntu-26-04-full"}, "provision its build VM, ubuntu-26-04"},
 		{[]string{"provision", "ubuntu-26-04"}, "no recipe for ubuntu-26-04"},
 		{[]string{"prepare", "omarchy-full"}, "prepare its build VM, omarchy"},
-		{[]string{"provision", "-y"}, "provision takes one build VM name"},
+		{[]string{"provision", "-y"}, "provision takes one or more build VM names"},
 		{[]string{"prepare", "-y"}, "prepare takes one build VM name"},
 		{[]string{"migrate", "-y"}, "migrate takes one build VM name"},
-		{[]string{"provision", "ubuntu-26-04", "--key", "/media/tester/KEYSTICK"}, "flags go before the name: werft provision [flags] <name>"},
+		{[]string{"provision", "ubuntu-26-04", "--key", "/media/tester/KEYSTICK"}, "flags go before the name: werft provision [flags] <name>..."},
 		{[]string{"prepare", "omarchy", "-y"}, "flags go before the name: werft prepare [flags] <name>"},
 		{[]string{"seal", "vm", "provision-base", "-y"}, "flags go before the name: werft seal [flags] <build-vm> <label>"},
 		{[]string{"seal", "vm", "--recipe", "/none.toml", "provision-base"}, "flags go before the name: werft seal [flags] <build-vm> <label>"},

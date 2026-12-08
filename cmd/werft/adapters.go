@@ -27,6 +27,13 @@ const guestDir = "/tmp/werft-provision"
 // the domain locks of name and of its clone, and writes the werft
 // ssh_config. close releases what it holds.
 func (c *cli) buildVMRun(name string, yes bool, out io.Writer) (r *pipeline.Run, close func(), err error) {
+	return c.newBuildVMRun(name, yes, out, prompter{c}, true)
+}
+
+// newBuildVMRun is buildVMRun with the prompter p. Without lock it takes no
+// lock: a batch holds the locks of its build VMs from its preflight to the
+// end of their runs, across several runs and connections.
+func (c *cli) newBuildVMRun(name string, yes bool, out io.Writer, p pipeline.Prompter, lock bool) (r *pipeline.Run, close func(), err error) {
 	h, err := c.hypervisor()
 	if err != nil {
 		return nil, nil, err
@@ -49,12 +56,12 @@ func (c *cli) buildVMRun(name string, yes bool, out io.Writer) (r *pipeline.Run,
 	if err != nil {
 		return fail(err)
 	}
-	for _, d := range []string{name, name + resetpoint.FullSuffix} {
-		lock, err := dir.LockDomain(d)
+	if lock {
+		unlock, err := lockBuildVM(dir, name)
 		if err != nil {
 			return fail(err)
 		}
-		closers = append(closers, func() { _ = lock.Release() })
+		closers = append(closers, unlock)
 	}
 	u, err := user.Current()
 	if err != nil {
@@ -71,7 +78,7 @@ func (c *cli) buildVMRun(name string, yes bool, out io.Writer) (r *pipeline.Run,
 		KeyShell:  guest.OpenSSH{Config: dir.SSHConfig(), KeyOnly: true},
 		Host:      steps.System{User: u.Username, Out: out},
 		Secrets:   c.secretStore(),
-		Prompter:  prompter{c},
+		Prompter:  p,
 		Out:       out,
 		Yes:       yes,
 		BuildVM:   name,
@@ -84,6 +91,26 @@ func (c *cli) buildVMRun(name string, yes bool, out io.Writer) (r *pipeline.Run,
 		Addr:      guest.Addr{User: u.Username},
 	}).Init()
 	return r, close, nil
+}
+
+// lockBuildVM takes the domain locks of build VM name and of its clone.
+// unlock releases them.
+func lockBuildVM(dir state.Dir, name string) (unlock func(), err error) {
+	var held []*state.Lock
+	unlock = func() {
+		for _, l := range held {
+			_ = l.Release()
+		}
+	}
+	for _, d := range []string{name, name + resetpoint.FullSuffix} {
+		l, err := dir.LockDomain(d)
+		if err != nil {
+			unlock()
+			return nil, err
+		}
+		held = append(held, l)
+	}
+	return unlock, nil
 }
 
 func dialLibvirt() (virt.Hypervisor, error) { return libvirt.Dial() }
@@ -154,6 +181,39 @@ func (p prompter) ReadSecret(prompt string) (string, error) {
 		return "", failure.Wrap(failure.SecretUnavailable, err, "%s", prompt)
 	}
 	return v, nil
+}
+
+// batchPrompter is the prompter of the preflight of a batch. It asks each
+// secret twice, because the batch reads it once for all its runs, and it
+// keeps the questions the person confirmed.
+type batchPrompter struct {
+	prompter
+	confirmed map[string]bool
+}
+
+func (p batchPrompter) Confirm(question string) error {
+	if err := p.prompter.Confirm(question); err != nil {
+		return err
+	}
+	p.confirmed[question] = true
+	return nil
+}
+
+func (p batchPrompter) ReadSecret(prompt string) (string, error) {
+	return secret.Twice{Terminal: p.prompter}.ReadSecret(prompt)
+}
+
+// batchRunPrompter is the prompter of a run in a batch. It accepts only the
+// questions the preflight confirmed: the person may be gone by then. A
+// question that only the run's checks queue, such as for a VM started since
+// the preflight, fails the run before it changes anything.
+type batchRunPrompter struct{ batchPrompter }
+
+func (p batchRunPrompter) Confirm(question string) error {
+	if p.confirmed[question] {
+		return nil
+	}
+	return failure.New(failure.Conflict, "%s: this came up after the batch asked its questions, so nothing changed; run werft provision for this VM again", question)
 }
 
 // sshAnswers makes the probe of werft start: true when sshd in the build VM

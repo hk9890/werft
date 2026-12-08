@@ -76,7 +76,7 @@ func init() {
 		{name: "list", summary: "list all VMs: state, disk use, reset points, LUKS marker, address", run: (*cli).cmdList},
 		{name: "migrate", args: "[--yes] <name>", summary: "move a build VM from the reset points of vm to native ones: keep provision-base (clean on -full), export clean-install", run: (*cli).cmdMigrate},
 		{name: "prepare", args: "[--yes] [--recipe file] <name>", summary: "make a stock install the base provision starts from: werft key and your own key, hostname, provision-base", run: (*cli).cmdPrepare},
-		{name: "provision", args: "[--yes] [--recipe file] [--key mount] <name>", summary: "run the recipe on <name> from provision-base and keep the result as <name>-full", run: (*cli).cmdProvision},
+		{name: "provision", args: "[--yes] [--recipe file] [--key mount] <name>...", summary: "run the recipe on each <name> from provision-base and keep the result as <name>-full; several names run one after another, with every question and secret asked first", run: (*cli).cmdProvision},
 		{name: "reap", summary: "release expired leases, lease VMs without a lease directory, and lease directories without a VM", agent: true, run: (*cli).cmdReap},
 		{name: "release", args: "[--owner o] [lease-id]", summary: "destroy a lease: its VM, disk and key; --owner destroys every lease of that owner; a second release succeeds", agent: true, run: (*cli).cmdRelease},
 		{name: "reset", args: "[--yes] <name> [label]", summary: "roll a shut-off VM back to a reset point (default label: clean-install)", run: (*cli).cmdReset},
@@ -165,15 +165,28 @@ func lookup(name string) (command, bool) {
 	return commands[i], true
 }
 
+// resultWritten is the error of a command that printed its result already,
+// with the error in it, such as the summary of a batch with a failed VM.
+// Under --json that stays the one document on stdout; the error sets the
+// exit code.
+type resultWritten struct{ error }
+
+func (e resultWritten) Unwrap() error { return e.error }
+
 func (c *cli) reportError(err error) {
+	if c.json && errors.As(err, new(resultWritten)) {
+		return
+	}
 	if c.json {
-		c.writeJSON(map[string]any{"error": map[string]string{
-			"kind":    string(failure.KindOf(err)),
-			"message": err.Error(),
-		}})
+		c.writeJSON(map[string]any{"error": errorDoc(err)})
 		return
 	}
 	_, _ = fmt.Fprintln(c.stderr, "werft:", err)
+}
+
+// errorDoc is the value of "error" in a JSON document.
+func errorDoc(err error) map[string]string {
+	return map[string]string{"kind": string(failure.KindOf(err)), "message": err.Error()}
 }
 
 func (c *cli) writeJSON(v any) {

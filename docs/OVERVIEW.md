@@ -17,6 +17,7 @@ internal/resetpoint/       snapshot, snapshots, reset, migrate, raw-NVRAM guard
 internal/image/            seal and the stock image records (images.toml)
 internal/lease/            lease, release, extend, reap
 internal/pipeline/         step runner for prepare and provision
+internal/batch/            one action on several build VMs, one at a time
 internal/steps/            built-in steps and their assembly
 internal/recipe/           recipe TOML load and validation
 internal/guest/            guest port, OpenSSH adapter, embedded guest scripts

@@ -29,6 +29,10 @@ func TestCompletionArguments(t *testing.T) {
 			t.Errorf("%q = %+v, want usage", args, r)
 		}
 	}
+	specs, err := zshArguments(command{name: "x", args: "[--yes] <name>..."})
+	if err != nil || !slices.Contains(specs, "*:name:_werft_build_vms") {
+		t.Errorf("<name>... = %q, %v, want every further name completed", specs, err)
+	}
 	bad := command{name: "x", args: "<unknown>"}
 	if _, err := zshArguments(bad); err == nil {
 		t.Error("an argument without a completer must fail")

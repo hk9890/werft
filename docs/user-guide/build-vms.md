@@ -69,6 +69,7 @@ werft prepare ubuntu-26-04                   # once: werft key and your own key,
 werft provision ubuntu-26-04                 # reset, run the recipe, clone to ubuntu-26-04-full
 werft provision --recipe my.toml ubuntu-26-04
 werft provision --key /media/$USER/BACKUP ubuntu-26-04  # the key stick at another mount point
+werft provision ubuntu-26-04 ubuntu-24-04 omarchy-4-0    # several build VMs, one after another
 ```
 
 - `prepare` can wait for you: to install an SSH server in the VM, and to type the password of an
@@ -79,6 +80,22 @@ werft provision --key /media/$USER/BACKUP ubuntu-26-04  # the key stick at anoth
   on success and on failure. A VM that is off or does not answer on SSH keeps the change; werft then
   prints a warning or fails, and says what is left.
 - A run that fails leaves the VM running and prints the SSH command and the path of the log.
+- Each step line shows the time of day after the step number, in the log too.
+
+With several build VMs, `provision`:
+
+- Asks every question and reads every secret for all VMs before the first VM changes. Without
+  `--yes`, a VM whose turn brings a new question, such as a VM you started since, fails and keeps
+  its state.
+- Reads each secret once and keeps it in memory for the whole batch; it stores it nowhere. Type a
+  secret that the terminal asks for twice.
+- Runs the VMs one at a time, so the key stick is in one VM only. Each VM gets its own log.
+- Goes on with the next VM after a VM fails. Ctrl-C stops the batch after the cleanup of the VM that
+  runs.
+- Prints a summary: the result, time and log of each VM, and the new `-full` VMs. The exit code is
+  that of the failures when they all have the same kind and the batch was not interrupted, else 1.
+- Takes `--key` with one build VM only: the stick comes back at its default mount point after each
+  VM.
 
 ## Stock images
 
