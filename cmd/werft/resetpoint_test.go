@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -16,7 +14,7 @@ import (
 )
 
 // rpVM is a build VM with qcow2 disk and NVRAM, which takes native reset
-// points; rawVM is one that vm manages, with its NVRAM in nvramDir.
+// points.
 const rpVM = `<domain type='kvm'><name>vm</name><os><type>hvm</type>
 <loader readonly='yes' type='pflash'>/usr/share/OVMF/OVMF_CODE_4M.fd</loader>
 <nvram format='qcow2'>/nvram/vm_VARS.qcow2</nvram></os><devices>
@@ -141,24 +139,12 @@ func TestSnapshots(t *testing.T) {
 		t.Errorf("snapshots = %+v", r)
 	}
 
-	dir := t.TempDir()
-	raw := strings.NewReplacer("<name>vm</name>", "<name>raw</name>", "format='qcow2'>/nvram/vm_VARS.qcow2", "format='raw'>"+dir+"/raw_VARS.fd").Replace(rpVM)
-	if _, err := rh.fake.DefineDomain(raw); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "raw_VARS.fd.provision-base.bak"), nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	r := rh.run("", false, "snapshots", "raw")
-	if r.code != 0 || r.stdout != "reset points of vm, which werft migrate raw moves to werft:\n  provision-base\n" {
-		t.Errorf("snapshots of a legacy domain = %+v", r)
-	}
-	r = rh.run("", false, "--json", "snapshots", "raw")
+	r := rh.run("", false, "--json", "snapshots", "vm")
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
 		t.Fatalf("stdout is no JSON: %q", r.stdout)
 	}
-	want := map[string]any{"domain": "raw", "reset_points": []any{}, "legacy": []any{"provision-base"}}
+	want := map[string]any{"domain": "vm", "reset_points": []any{"clean-install", "provision-base"}}
 	if !reflect.DeepEqual(doc, want) {
 		t.Errorf("snapshots --json = %v, want %v", doc, want)
 	}
@@ -212,39 +198,27 @@ func TestResetPointCommandsTakeTheDomainLock(t *testing.T) {
 
 func TestMigrateCommand(t *testing.T) {
 	rh := newRPHost(t)
-	for pool, path := range map[string]string{"default": "/img", "nvram": "/nvram", "mypool": "/img/mypool"} {
+	for pool, path := range map[string]string{"default": "/img", "nvram": "/nvram"} {
 		if err := virt.EnsurePool(rh.fake, pool, path); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, v := range [][2]string{{"default", "b.qcow2"}, {"nvram", "b_VARS.fd"}, {"nvram", "b_VARS.fd.clean-install.bak"}, {"nvram", "b_VARS.fd.provision-base.bak"}} {
+	for _, v := range [][2]string{{"default", "b.qcow2"}, {"nvram", "b_VARS.fd"}} {
 		if _, err := rh.fake.CreateVolume(v[0], "<volume><name>"+v[1]+"</name><capacity>1</capacity></volume>"); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, label := range []string{"clean-install", "provision-base"} {
-		if err := rh.fake.QemuImgSnapshot("default", "b.qcow2", label, label); err != nil {
-			t.Fatal(err)
-		}
-	}
-	legacy := strings.NewReplacer("<name>vm</name>", "<name>b</name>", "format='qcow2'>/nvram/vm_VARS.qcow2", "format='raw'>/nvram/b_VARS.fd", "/img/vm.qcow2", "/img/b.qcow2").Replace(rpVM)
-	if _, err := rh.fake.DefineDomain(legacy); err != nil {
-		t.Fatal(err)
-	}
-	config := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "werft", "config.toml")
-	if err := os.MkdirAll(filepath.Dir(config), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(config, []byte("pool = \"mypool\"\n"), 0o600); err != nil {
+	raw := strings.NewReplacer("<name>vm</name>", "<name>b</name>", "format='qcow2'>/nvram/vm_VARS.qcow2", "format='raw'>/nvram/b_VARS.fd", "/img/vm.qcow2", "/img/b.qcow2").Replace(rpVM)
+	if _, err := rh.fake.DefineDomain(raw); err != nil {
 		t.Fatal(err)
 	}
 
 	r := rh.run("", false, "migrate", "b")
-	if r.code != 5 || !strings.Contains(r.stderr, "'clean-install' moves to b-clean-install.qcow2 and b-clean-install_VARS.qcow2 in pool mypool") {
+	if r.code != 5 || !strings.Contains(r.stderr, "Move the UEFI variables of b to qcow2?") {
 		t.Errorf("migrate without a terminal = %+v", r)
 	}
-	if names, _ := rh.fake.Snapshots("b"); len(names) != 0 {
-		t.Errorf("an unconfirmed migrate made snapshots %q", names)
+	if names, _ := rh.fake.Volumes("nvram"); !slices.Equal(names, []string{"b_VARS.fd"}) {
+		t.Errorf("an unconfirmed migrate left the nvram pool at %q", names)
 	}
 
 	r = rh.run("", false, "--json", "migrate", "--yes", "b")
@@ -252,13 +226,11 @@ func TestMigrateCommand(t *testing.T) {
 	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
 		t.Fatalf("stdout is no JSON: %+v", r)
 	}
-	want := map[string]any{"domain": "b", "kept": "provision-base", "export_pool": "mypool",
-		"exported": []any{"b-clean-install.qcow2", "b-clean-install_VARS.qcow2"}, "deleted": []any{}}
-	if r.code != 0 || !reflect.DeepEqual(doc, want) {
+	if want := map[string]any{"domain": "b", "nvram": "b_VARS.qcow2"}; r.code != 0 || !reflect.DeepEqual(doc, want) {
 		t.Errorf("migrate --json = %v, %+v", doc, r)
 	}
-	if names, _ := rh.fake.Snapshots("b"); !slices.Equal(names, []string{"provision-base"}) {
-		t.Errorf("snapshots after migrate = %q", names)
+	if names, _ := rh.fake.Volumes("nvram"); !slices.Equal(names, []string{"b_VARS.qcow2"}) {
+		t.Errorf("nvram pool after migrate = %q", names)
 	}
 	if r := rh.run("", false, "migrate", "--yes", "b"); r.code != 4 || !strings.Contains(r.stderr, "nothing to migrate") {
 		t.Errorf("second migrate = %+v", r)

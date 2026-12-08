@@ -339,31 +339,6 @@ func TestVolumeByPath(t *testing.T) {
 	}
 }
 
-func TestRedefineSnapshotTakesTheDomainOfTheDescription(t *testing.T) {
-	f := virttest.New()
-	if _, err := f.DefineDomain(vmXML); err != nil {
-		t.Fatal(err)
-	}
-	then := strings.Replace(vmXML, "<name>vm1</name>", "<name>vm1</name><description>then</description>", 1)
-	snap := `<domainsnapshot><name>old</name><creationTime>1</creationTime><state>shutoff</state>` + then + `</domainsnapshot>`
-	if err := f.RedefineSnapshot("vm1", snap); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.RedefineSnapshot("vm1", snap); err != nil {
-		t.Errorf("a second redefine must replace the first: %v", err)
-	}
-	mustKind(t, f.RedefineSnapshot("vm1", `<domainsnapshot><name>x</name></domainsnapshot>`), failure.Failed)
-	if names, _ := f.Snapshots("vm1"); len(names) != 1 || names[0] != "old" {
-		t.Errorf("snapshots = %q", names)
-	}
-	if err := f.RevertSnapshot("vm1", "old"); err != nil {
-		t.Fatal(err)
-	}
-	if desc, _ := f.DomainDescription("vm1"); desc != "then" {
-		t.Errorf("description after revert = %q, want the one of the snapshot domain", desc)
-	}
-}
-
 func TestSnapshotsRestoreTheDisk(t *testing.T) {
 	f := virttest.New()
 	newPool(t, f)
@@ -389,30 +364,7 @@ func TestSnapshotsRestoreTheDisk(t *testing.T) {
 		t.Fatal(err)
 	}
 	put("two")
-	if err := f.QemuImgSnapshot("pool", "disk.qcow2", "legacy", "three"); err != nil {
-		t.Fatal(err)
-	}
-	snap := func(name string) string {
-		return `<domainsnapshot><name>` + name + `</name><creationTime>1</creationTime><state>shutoff</state><disks><disk name='vda' snapshot='internal'/></disks>` + withDisk + `</domainsnapshot>`
-	}
-	for _, name := range []string{"legacy", "missing"} {
-		if err := f.RedefineSnapshot("vm1", snap(name)); err != nil {
-			t.Fatal(err)
-		}
-	}
-
 	if err := f.RevertSnapshot("vm1", "native"); err != nil || disk() != "one" {
 		t.Errorf("revert to native = %v, disk %q", err, disk())
 	}
-	if err := f.RevertSnapshot("vm1", "legacy"); err != nil || disk() != "three" {
-		t.Errorf("revert to legacy = %v, disk %q", err, disk())
-	}
-	mustKind(t, f.RevertSnapshot("vm1", "missing"), failure.Failed)
-	if err := f.DeleteSnapshot("vm1", "native"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.RedefineSnapshot("vm1", snap("native")); err != nil {
-		t.Fatal(err)
-	}
-	mustKind(t, f.RevertSnapshot("vm1", "native"), failure.Failed)
 }

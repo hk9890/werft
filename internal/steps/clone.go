@@ -256,8 +256,7 @@ func copyNVRAM(h virt.Hypervisor, src cloneSource, name string, created []poolVo
 }
 
 // removeClone undefines the shut-off clone with its reset points, and
-// deletes its own disk and NVRAM volumes and the NVRAM copies vm made for
-// its reset points. An NVRAM in a pool goes through the storage API: an
+// deletes its own disk and NVRAM volumes. An NVRAM in a pool goes through the storage API: an
 // undefine that deletes it unlinks the file behind the back of the storage
 // driver, whose pool then still holds the name, and the copy of the new
 // clone's NVRAM under that name fails. Only an NVRAM no pool can list goes
@@ -285,11 +284,7 @@ func removeClone(h virt.Hypervisor, name string) error {
 		switch {
 		case err == nil:
 			flags |= virt.UndefineKeepNVRAM
-			backups, err := nvramBackups(h, pool, vol)
-			if err != nil {
-				return err
-			}
-			volumes = append(append(volumes, poolVolume{pool, vol}), backups...)
+			volumes = append(volumes, poolVolume{pool, vol})
 		case failure.Is(err, failure.NotFound):
 			flags |= virt.UndefineNVRAM
 		default:
@@ -305,24 +300,6 @@ func removeClone(h virt.Hypervisor, name string) error {
 		}
 	}
 	return nil
-}
-
-// nvramBackups is the copies of the NVRAM volume nvram that vm made in pool
-// for its reset points. vm wrote them outside the pool API, so the pool
-// lists them only after a refresh.
-func nvramBackups(h virt.Hypervisor, pool, nvram string) ([]poolVolume, error) {
-	if err := h.RefreshPool(pool); err != nil {
-		return nil, err
-	}
-	names, err := h.Volumes(pool)
-	if err != nil {
-		return nil, err
-	}
-	var out []poolVolume
-	for _, name := range resetpoint.Backups(nvram, names) {
-		out = append(out, poolVolume{pool, name})
-	}
-	return out, nil
 }
 
 // Generalize boots the clone and gives it its own machine-id, SSH host keys
@@ -356,15 +333,15 @@ type Snapshot struct {
 	Label string
 	// OnClone is set when a clone step comes before, so the domain does not
 	// exist at check time and has no reset points. The clone inherits the
-	// disk and NVRAM formats of the build VM, so the guard of a copy runs on
-	// that; Take guards the clone itself.
+	// disk and NVRAM formats of the build VM, so Check guards that; Take
+	// guards the clone itself.
 	OnClone bool
 	replace bool
 }
 
 func (s *Snapshot) Check(r *pipeline.Run) error {
 	if s.OnClone {
-		return resetpoint.GuardCopy(r.H, r.BuildVM)
+		return resetpoint.Guard(r.H, r.BuildVM)
 	}
 	if err := resetpoint.Guard(r.H, r.Domain); err != nil {
 		return err

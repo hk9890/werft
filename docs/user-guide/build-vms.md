@@ -42,23 +42,15 @@ reset point would miss a half:
 
 ### Migrate
 
-`werft migrate` converts the UEFI variables of a shut-off VM to qcow2. Run it once per VM that has
-them in raw format; it asks first.
+`werft migrate` converts the UEFI variables of a shut-off VM from raw format to qcow2. Run it once
+per VM that has them in raw format; it asks first.
 
 ```sh
 werft migrate ubuntu-26-04
 ```
 
-A VM without labels of the older bash tool `vm` keeps its current state and gets no reset point. Take
-one with `werft prepare` or `werft snapshot`. On a VM that `vm` managed, migrate also moves its
-labels, and **the VM goes back to the kept label and loses what it wrote since**:
-
-- It keeps `provision-base`, or `clean` on a `-full` VM, as a reset point. Without that label, it
-  keeps `clean-install`.
-- It exports a `clean-install` that it does not keep to two flat volumes in the storage pool:
-  `<name>-clean-install.qcow2` and `<name>-clean-install_VARS.qcow2`.
-- It deletes every other label.
-- A run that stopped half-way finishes when you run it again.
+The VM keeps its current state and has no reset point after. Take one with `werft prepare` or
+`werft snapshot`.
 
 ## Provision
 

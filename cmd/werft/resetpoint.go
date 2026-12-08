@@ -4,7 +4,6 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"strings"
 
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/resetpoint"
@@ -91,19 +90,12 @@ func (c *cli) cmdSnapshots(args []string) error {
 	if err != nil {
 		return err
 	}
-	legacy, err := resetpoint.Legacy(h, name)
-	if err != nil {
-		return err
-	}
-	c.output(map[string]any{"domain": name, "reset_points": nonNil(native), "legacy": nonNil(legacy)}, func(w io.Writer) {
-		if len(native)+len(legacy) == 0 {
+	c.output(map[string]any{"domain": name, "reset_points": nonNil(native)}, func(w io.Writer) {
+		if len(native) == 0 {
 			_, _ = fmt.Fprintf(w, "%s has no reset points\n", name)
 		}
 		for _, label := range native {
 			_, _ = fmt.Fprintln(w, label)
-		}
-		if len(legacy) > 0 {
-			_, _ = fmt.Fprintf(w, "reset points of vm, which werft migrate %s moves to werft:\n  %s\n", name, strings.Join(legacy, "\n  "))
 		}
 	})
 	return nil
@@ -164,57 +156,23 @@ func (c *cli) cmdMigrate(args []string) error {
 		return failure.New(failure.Usage, "migrate takes one build VM name")
 	}
 	name := fs.Arg(0)
-	cfg, err := loadConfig()
-	if err != nil {
-		return err
-	}
 	h, done, err := c.lockedHypervisor(name)
 	if err != nil {
 		return err
 	}
 	defer done()
-	m, err := resetpoint.PlanMigration(h, name, cfg.Pool)
+	m, err := resetpoint.PlanMigration(h, name)
 	if err != nil {
 		return err
 	}
-	if err := c.confirm(yes, migrationQuestion(m)); err != nil {
+	if err := c.confirm(yes, fmt.Sprintf("Move the UEFI variables of %s to qcow2? It keeps its current state and has no reset point after.", name)); err != nil {
 		return err
-	}
-	if len(m.Export) > 0 {
-		if err := virt.EnsurePool(h, cfg.Pool, cfg.PoolPath()); err != nil {
-			return err
-		}
 	}
 	if err := m.Run(h, c.progress); err != nil {
 		return err
 	}
-	c.output(map[string]any{"domain": name, "kept": m.Keep, "export_pool": m.ExportPool, "exported": nonNil(m.Export), "deleted": nonNil(m.Delete)},
-		func(w io.Writer) {
-			if m.Keep == "" {
-				_, _ = fmt.Fprintf(w, "%s takes native reset points now; take one with werft prepare %s or werft snapshot %s\n", name, name, name)
-				return
-			}
-			_, _ = fmt.Fprintf(w, "%s has the native reset point '%s'; vm no longer manages it\n", name, m.Keep)
-		})
+	c.output(map[string]string{"domain": name, "nvram": m.QCOW2NVRAM()}, func(w io.Writer) {
+		_, _ = fmt.Fprintf(w, "%s keeps its UEFI variables in qcow2 now; take a reset point with werft prepare %s or werft snapshot %s\n", name, name, name)
+	})
 	return nil
-}
-
-func migrationQuestion(m *resetpoint.Migration) string {
-	if m.Resume {
-		return fmt.Sprintf("Finish the migration of %s: take '%s' as a native reset point?", m.Domain, m.Keep)
-	}
-	var b strings.Builder
-	if m.Keep == "" {
-		fmt.Fprintf(&b, "Migrate %s to native reset points? It keeps its current state, and has no reset point after.", m.Domain)
-	} else {
-		fmt.Fprintf(&b, "Migrate %s to native reset points? It goes back to '%s', and everything written since is lost.", m.Domain, m.Keep)
-	}
-	if len(m.Export) > 0 {
-		fmt.Fprintf(&b, " '%s' moves to %s in pool %s.", resetpoint.CleanInstall, strings.Join(m.Export, " and "), m.ExportPool)
-	}
-	if len(m.Delete) > 0 {
-		fmt.Fprintf(&b, " Deleted: %s.", strings.Join(m.Delete, ", "))
-	}
-	b.WriteString(" vm can no longer manage it.")
-	return b.String()
 }

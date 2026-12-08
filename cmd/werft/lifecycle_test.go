@@ -128,7 +128,7 @@ func TestListText(t *testing.T) {
 		t.Errorf("row = %q", got)
 	}
 
-	if err := os.WriteFile(filepath.Join(lh.nvramDir, "vm1_VARS.fd.clean.bak"), nil, 0o600); err != nil {
+	if err := lh.fake.CreateSnapshot("vm1", "clean", ""); err != nil {
 		t.Fatal(err)
 	}
 	lh.setLUKS(t)

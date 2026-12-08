@@ -301,15 +301,6 @@ func (a *Adapter) CreateSnapshot(domain, name, description string) error {
 	return a.wrap(err, "create snapshot %s of %s", name, domain)
 }
 
-func (a *Adapter) RedefineSnapshot(domain, xml string) error {
-	d, err := a.dom(domain)
-	if err != nil {
-		return err
-	}
-	_, err = a.l.DomainSnapshotCreateXML(d, xml, uint32(golibvirt.DomainSnapshotCreateRedefine))
-	return a.wrap(err, "redefine a snapshot of %s", domain)
-}
-
 func (a *Adapter) Snapshots(domain string) ([]string, error) {
 	d, err := a.dom(domain)
 	if err != nil {
