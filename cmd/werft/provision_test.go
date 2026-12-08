@@ -79,6 +79,9 @@ type batchHost struct {
 	asked   int
 	// lookups and shows count the keyring and pass reads.
 	lookups, shows int
+	// atDial, when set, runs at each connection, with its number.
+	atDial func(n int)
+	dials  int
 }
 
 func (bh *batchHost) Lookup(map[string]string) (string, error) {
@@ -107,7 +110,13 @@ func (bh *batchHost) run(args ...string) result {
 	var out, errOut bytes.Buffer
 	c := &cli{
 		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, tty: true,
-		dial:    func() (virt.Hypervisor, error) { return bh.fake, nil },
+		dial: func() (virt.Hypervisor, error) {
+			bh.dials++
+			if bh.atDial != nil {
+				bh.atDial(bh.dials)
+			}
+			return bh.fake, nil
+		},
 		secrets: bh,
 		readSecret: func() (string, error) {
 			bh.asked++
@@ -328,5 +337,39 @@ func TestProvisionBatchDoesNotReadAFailedSourceAgain(t *testing.T) {
 	bh.answers = []string{"a", "a", "b", "b"}
 	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || bh.shows != 1 {
 		t.Errorf("provision = %+v, pass read %d times, want once for the batch", r, bh.shows)
+	}
+}
+
+func TestProvisionBatchFailsAVMWithANewQuestion(t *testing.T) {
+	bh := newBatchHost(t)
+	for _, name := range []string{"vm1", "vm2"} {
+		if r := bh.run("snapshot", name, "provision-base"); r.code != 0 {
+			t.Fatalf("snapshot = %+v", r)
+		}
+	}
+	recipe := filepath.Join(t.TempDir(), "recipe.toml")
+	if err := os.WriteFile(recipe, []byte("[[steps]]\ntype = \"reset\"\n[[steps]]\ntype = \"snapshot\"\nlabel = \"x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// Both VMs are off at the preflight, so it asks nothing. The person
+	// starts vm2 before its run: connections 1 and 2 are the preflight, 3
+	// the run of vm1, 4 the run of vm2.
+	bh.dials = 0
+	bh.atDial = func(n int) {
+		if n == 4 {
+			bh.start(t, "vm2")
+		}
+	}
+	r := bh.run("provision", "--recipe", recipe, "vm1", "vm2")
+	if r.code != 4 || !strings.Contains(r.stderr, "vm2 is running and will be reset to 'provision-base'. Everything in it is lost.: this came up after the batch asked its questions") {
+		t.Errorf("provision = %+v, want vm2 to fail with conflict", r)
+	}
+	for _, call := range bh.fake.Calls() {
+		if call == "DestroyDomain vm2" || strings.HasPrefix(call, "RevertSnapshot vm2") {
+			t.Errorf("vm2 changed without a question: %s", call)
+		}
+	}
+	if !strings.Contains(r.stdout, "new: vm1\n") {
+		t.Errorf("summary = %s", r.stdout)
 	}
 }

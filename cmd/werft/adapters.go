@@ -183,12 +183,37 @@ func (p prompter) ReadSecret(prompt string) (string, error) {
 	return v, nil
 }
 
-// batchPrompter is the prompter of a batch: it asks each secret twice,
-// because the batch reads it once for all its runs.
-type batchPrompter struct{ prompter }
+// batchPrompter is the prompter of the preflight of a batch. It asks each
+// secret twice, because the batch reads it once for all its runs, and it
+// keeps the questions the person confirmed.
+type batchPrompter struct {
+	prompter
+	confirmed map[string]bool
+}
+
+func (p batchPrompter) Confirm(question string) error {
+	if err := p.prompter.Confirm(question); err != nil {
+		return err
+	}
+	p.confirmed[question] = true
+	return nil
+}
 
 func (p batchPrompter) ReadSecret(prompt string) (string, error) {
 	return secret.Twice{Terminal: p.prompter}.ReadSecret(prompt)
+}
+
+// batchRunPrompter is the prompter of a run in a batch. It accepts only the
+// questions the preflight confirmed: the person may be gone by then. A
+// question that only the run's checks queue, such as for a VM started since
+// the preflight, fails the run before it changes anything.
+type batchRunPrompter struct{ batchPrompter }
+
+func (p batchRunPrompter) Confirm(question string) error {
+	if p.confirmed[question] {
+		return nil
+	}
+	return failure.New(failure.Conflict, "%s: this came up after the batch asked its questions, so nothing changed; run werft provision for this VM again", question)
 }
 
 // sshAnswers makes the probe of werft start: true when sshd in the build VM

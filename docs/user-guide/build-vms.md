@@ -84,7 +84,9 @@ werft provision ubuntu-26-04 ubuntu-24-04 omarchy-4-0    # several build VMs, on
 
 With several build VMs, `provision`:
 
-- Asks every question and reads every secret for all VMs before the first VM changes.
+- Asks every question and reads every secret for all VMs before the first VM changes. Without
+  `--yes`, a VM whose turn brings a new question, such as a VM you started since, fails and keeps
+  its state.
 - Reads each secret once and keeps it in memory for the whole batch; it stores it nowhere. Type a
   secret that the terminal asks for twice.
 - Runs the VMs one at a time, so the key stick is in one VM only. Each VM gets its own log.

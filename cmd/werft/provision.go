@@ -78,13 +78,14 @@ func (c *cli) cmdProvision(args []string) error {
 // asks the questions of every VM, then reads the secrets of every VM. Each
 // secret is read once for the whole batch and kept in memory; a secret typed
 // at the terminal is typed twice. Each run checks again before it starts,
-// so it finds the key stick that the run before gave back.
+// so it finds the key stick that the run before gave back; without --yes it
+// accepts only the questions that the preflight confirmed.
 func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool) error {
 	dir, err := state.Root()
 	if err != nil {
 		return err
 	}
-	p := batchPrompter{prompter{c}}
+	p := batchPrompter{prompter{c}, map[string]bool{}}
 	answers := map[string]string{}
 	unlocks := make([]func(), len(names))
 	defer func() {
@@ -123,7 +124,7 @@ func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool)
 			Run: func(ctx context.Context) error {
 				c.progress("== %d/%d %s", i+1, len(names), name)
 				defer func() { unlocks[i](); unlocks[i] = nil }()
-				r, done, err := c.newBuildVMRun(name, true, c.stderr, p, false)
+				r, done, err := c.newBuildVMRun(name, yes, c.stderr, batchRunPrompter{p}, false)
 				if err == nil {
 					defer done()
 					r.Ctx, r.Answers = ctx, answers
