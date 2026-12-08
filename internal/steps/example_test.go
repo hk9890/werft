@@ -4,12 +4,13 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/recipe"
 	"github.com/hk9890/werft/internal/steps"
 )
 
 func TestExampleRecipeProvisions(t *testing.T) {
-	rec, err := recipe.Load(filepath.Join("..", "..", "examples", "recipe.toml"))
+	rec, err := recipe.Load(filepath.Join("..", "..", "examples", "recipe.toml"), config.Default().Families.Names())
 	must(t, err)
 	w := newWorld(t)
 	r, err := w.run(steps.FromRecipe(rec), false)

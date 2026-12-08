@@ -48,32 +48,23 @@ func exited(err error) bool {
 	return errors.As(err, &exit)
 }
 
-// sessionProcess is the process of the desktop session of each guest family.
-var sessionProcess = map[string]string{"ubuntu": "gnome-shell", "omarchy": "Hyprland"}
-
-// HasDesktop says whether Desktop knows the guest family.
-func HasDesktop(family string) bool { return sessionProcess[family] != "" }
-
 // Desktop logs the user of a lease in to the desktop and unlocks the default
-// keyring with the guest password, which the caller set in r. Ubuntu gets
-// GDM automatic login, and it stays on: the lease is thrown away. Omarchy
-// logs in by itself after the disk password. The steps are those of
-// provision, run without its runner: a lease keeps nothing to clean up.
+// keyring with the guest password, which the caller set in r. The guest
+// family of r must name a desktop session. A family with GDM autologin gets
+// it, and it stays on: the lease is thrown away. Any other family logs in by
+// itself. The steps are those of provision, run without its runner: a lease
+// keeps nothing to clean up.
 func Desktop(r *pipeline.Run) error {
-	r.SessionProcess = sessionProcess[r.Family]
-	if r.SessionProcess == "" {
-		return failure.New(failure.Unsupported, "%s is a %q guest; werft logs in to the desktop only of an ubuntu or omarchy guest", r.Domain, r.Family)
+	if _, err := desktopSession(r); err != nil {
+		return err
 	}
 	entries := []pipeline.Entry{
-		{Name: "autologin", Family: "ubuntu", Step: &Autologin{}},
+		{Name: "autologin", Step: &Autologin{}},
 		{Name: "upload", Step: Upload{}},
 		{Name: "wait-session", Step: WaitSession{}},
 		{Name: "unlock-keyring", Step: UnlockKeyring{}},
 	}
 	for _, e := range entries {
-		if e.Family != "" && e.Family != r.Family {
-			continue
-		}
 		if err := e.Step.Run(r); err != nil {
 			return failure.Wrap(failure.KindOf(err), err, "log in to the desktop: %s", e.Name)
 		}
@@ -84,19 +75,20 @@ func Desktop(r *pipeline.Run) error {
 // systemdVersion prints the major systemd version of the guest.
 const systemdVersion = `systemctl --version | sed -n '1s/^systemd \([0-9]*\).*/\1/p'`
 
-// DetectGuest tells Omarchy (Arch, Hyprland, SDDM) from Ubuntu with GNOME,
+// DetectGuest sets the guest family with the detect probes of r.Families,
 // and writes the systemd version of the guest into the domain description,
-// so a reset point taken later holds it for seal.
+// so a reset point taken later holds it for seal. A guest that matches no
+// probe gets no family: the steps with a family key skip, and the desktop
+// steps fail.
 type DetectGuest struct{}
 
 func (DetectGuest) Check(*pipeline.Run) error { return nil }
 
 func (DetectGuest) Run(r *pipeline.Run) error {
-	r.Family = "ubuntu"
-	if r.Probe("[ -d /usr/share/omarchy ]") {
-		r.Family = "omarchy"
+	var err error
+	if r.Family, err = r.Families.Detect(r.Probe); err != nil {
+		return err
 	}
-	r.SessionProcess = sessionProcess[r.Family]
 	out, err := r.Output(systemdVersion, nil)
 	if err != nil {
 		return failure.Wrap(failure.Failed, err, "could not read the systemd version of %s", r.Domain)
@@ -105,7 +97,11 @@ func (DetectGuest) Run(r *pipeline.Run) error {
 	if err != nil {
 		return failure.New(failure.Failed, "%s printed %q, not a systemd version", r.Domain, out)
 	}
-	r.Printf("%s is a %s guest with systemd %d", r.Domain, r.Family, version)
+	if r.Family == "" {
+		r.Printf("%s matches no guest family, so steps with a family key skip; systemd %d", r.Domain, version)
+	} else {
+		r.Printf("%s is a %s guest with systemd %d", r.Domain, r.Family, version)
+	}
 	return setDescriptionLine(r, domxml.IsSystemdLine, domxml.SystemdLine(version))
 }
 
@@ -190,12 +186,15 @@ systemctl restart gdm`
 
 const autologinRestore = `[ ! -e "$1.werft" ] || mv -f "$1.werft" "$1"`
 
-// Autologin turns GDM automatic login on for the run, so nobody has to log
-// in at the VM, and puts the guest's own file back in cleanup. GDM reads the
-// file only at start; nobody is logged in yet, so the restart costs nothing.
-// The cleanup restarts nothing, so a guest left running keeps its session.
-// With Prepare it only checks that automatic login is off: the base stays as
-// a person gets it, and the clone must ask for a password.
+// Autologin turns GDM automatic login on for the run in a guest family with
+// autologin "gdm", so nobody has to log in at the VM, and puts the guest's
+// own file back in cleanup. GDM reads the file only at start; nobody is
+// logged in yet, so the restart costs nothing. The cleanup restarts
+// nothing, so a guest left running keeps its session. A family without
+// autologin logs its user in by itself, so the step does nothing there; a
+// guest without a family fails. With Prepare it only checks that GDM
+// automatic login is off: the base stays as a person gets it, and the clone
+// must ask for a password.
 type Autologin struct {
 	Prepare bool
 	domain  string
@@ -209,10 +208,18 @@ func (a *Autologin) Check(r *pipeline.Run) error {
 }
 
 func (a *Autologin) Run(r *pipeline.Run) error {
+	f, known := r.Families[r.Family]
 	if a.Prepare {
-		if !r.Probe(autologinOffProbe) {
+		if known && f.Autologin != "" && !r.Probe(autologinOffProbe) {
 			return failure.New(failure.Conflict, "automatic login is on in %s, or %s is missing; the base must keep it off so %s asks for a password (provision turns it on for its own run). Turn it off there (Settings, System, Users) and run werft prepare %s again", r.Domain, gdmConf, r.Domain+resetpoint.FullSuffix, r.Domain)
 		}
+		return nil
+	}
+	if !known {
+		return noFamily(r)
+	}
+	if f.Autologin == "" {
+		r.Printf("%s logs its user in by itself", r.Family)
 		return nil
 	}
 	r.Printf("Logging %s in to %s automatically for the run", r.User, r.Domain)
@@ -273,16 +280,17 @@ func (u Upload) Run(r *pipeline.Run) error {
 	return nil
 }
 
-// WaitSession waits for the desktop session of the user. The greeter's own
-// gnome-shell runs as gdm, so only the user's counts.
+// WaitSession waits for the session process of the guest family, run by the
+// user. A greeter can run the same process as its own user, as GDM does
+// with gnome-shell, so only the user's counts.
 type WaitSession struct{}
 
 func (WaitSession) Check(*pipeline.Run) error { return nil }
 
 func (WaitSession) Run(r *pipeline.Run) error {
-	process := r.SessionProcess
-	if process == "" {
-		process = "gnome-shell"
+	process, err := desktopSession(r)
+	if err != nil {
+		return err
 	}
 	probe := `pgrep -u "$(id -u)" -x ` + guest.Quote(process)
 	if err := r.Poll(sessionTimeout, pollInterval, fmt.Sprintf("no desktop session of %s came up in %s", r.User, r.Domain), func() bool { return r.Probe(probe) }); err != nil {
@@ -290,6 +298,22 @@ func (WaitSession) Run(r *pipeline.Run) error {
 	}
 	r.Printf("Desktop session is up in %s", r.Domain)
 	return nil
+}
+
+// desktopSession is the session process of the guest family of r.
+func desktopSession(r *pipeline.Run) (string, error) {
+	f, known := r.Families[r.Family]
+	switch {
+	case !known:
+		return "", noFamily(r)
+	case f.Session == "":
+		return "", failure.New(failure.Unsupported, "the family %q of %s names no desktop session (session in config.toml)", r.Family, r.Domain)
+	}
+	return f.Session, nil
+}
+
+func noFamily(r *pipeline.Run) error {
+	return failure.New(failure.Unsupported, "%s matches no guest family; add [families.<name>] to config.toml", r.Domain)
 }
 
 var keyringPath = regexp.MustCompile(`^/org/freedesktop/secrets/collection/[A-Za-z0-9_]+$`)

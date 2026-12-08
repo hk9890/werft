@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/hostdev"
@@ -90,9 +91,11 @@ type Run struct {
 	PasswordSpec secret.Spec
 
 	// Addr is the guest login that answered last.
-	Addr           guest.Addr
-	Family         string
-	SessionProcess string
+	Addr guest.Addr
+	// Families are the guest families of config.toml; detect-guest sets
+	// Family to the one the guest matches, or to "" when it matches none.
+	Families config.Families
+	Family   string
 	// LUKS is set when the domain's disk asks for a password at boot.
 	LUKS bool
 

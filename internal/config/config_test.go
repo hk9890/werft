@@ -2,12 +2,15 @@ package config_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/hk9890/werft/internal/config"
+	"github.com/hk9890/werft/internal/failure"
 )
 
 func write(t *testing.T, content string) string {
@@ -31,13 +34,16 @@ func TestLoad(t *testing.T) {
 	}{
 		{"missing file", filepath.Join(t.TempDir(), "none.toml"), defaults, ""},
 		{"empty file", write(t, ""), defaults, ""},
-		{"pool set", write(t, `pool = "lab"`), config.Config{Pool: "lab", MemoryBudgetMiB: 4096, UserKey: defaults.UserKey}, ""},
-		{"memory budget set", write(t, "memory_budget_mib = 0\n"), config.Config{Pool: "werft", UserKey: defaults.UserKey}, ""},
-		{"user key set", write(t, `user_key = "~/.ssh/id_ecdsa"`), config.Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "/home/u/.ssh/id_ecdsa"}, ""},
-		{"no user key", write(t, `user_key = ""`), config.Config{Pool: "werft", MemoryBudgetMiB: 4096}, ""},
+		{"pool set", write(t, `pool = "lab"`), config.Config{Pool: "lab", MemoryBudgetMiB: 4096, UserKey: defaults.UserKey, Families: defaults.Families}, ""},
+		{"memory budget set", write(t, "memory_budget_mib = 0\n"), config.Config{Pool: "werft", UserKey: defaults.UserKey, Families: defaults.Families}, ""},
+		{"user key set", write(t, `user_key = "~/.ssh/id_ecdsa"`), config.Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "/home/u/.ssh/id_ecdsa", Families: defaults.Families}, ""},
+		{"no user key", write(t, `user_key = ""`), config.Config{Pool: "werft", MemoryBudgetMiB: 4096, Families: defaults.Families}, ""},
 		{"unknown key", write(t, "pool = \"lab\"\nlimit = 3\n"), config.Config{}, "unknown keys: limit"},
 		{"empty pool", write(t, `pool = ""`), config.Config{}, "pool is empty"},
 		{"syntax error", write(t, `pool = `), config.Config{}, "read "},
+		{"family without detect", write(t, "[families.debian]\nsession = \"gnome-shell\"\n"), config.Config{}, "families.debian: detect is empty"},
+		{"family with another autologin", write(t, "[families.debian]\ndetect = \"true\"\nautologin = \"sddm\"\n"), config.Config{}, `families.debian: autologin is "sddm"`},
+		{"unknown family key", write(t, "[families.debian]\ndetect = \"true\"\ndesktop = \"gnome\"\n"), config.Config{}, "unknown keys: families.debian.desktop"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -73,6 +79,80 @@ func TestRecipeFor(t *testing.T) {
 	}
 	if got := config.Default().RecipeFor("x"); got != "" {
 		t.Errorf("default RecipeFor = %q", got)
+	}
+}
+
+// A [families] table adds a family or replaces a built-in one as a whole;
+// the other built-in families stay.
+func TestFamilies(t *testing.T) {
+	c, err := config.Load(write(t, "[families.omarchy]\ndetect = \"[ -d /usr/share/omarchy ]\"\nsession = \"Hyprland\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := config.Default().Families
+	want["omarchy"] = config.Family{Detect: "[ -d /usr/share/omarchy ]", Session: "Hyprland"}
+	if !reflect.DeepEqual(c.Families, want) {
+		t.Errorf("Families = %+v, want %+v", c.Families, want)
+	}
+	if got := c.Families.Names(); !reflect.DeepEqual(got, []string{"omarchy", "ubuntu"}) {
+		t.Errorf("Names = %q", got)
+	}
+	if c, err = config.Load(write(t, "[families.ubuntu]\ndetect = \"true\"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.Families["ubuntu"]; got != (config.Family{Detect: "true"}) {
+		t.Errorf("replaced ubuntu = %+v", got)
+	}
+	if got := config.Default().Families["ubuntu"]; got.Detect == "true" {
+		t.Error("a config table changed the built-in family of every caller")
+	}
+}
+
+func TestDetect(t *testing.T) {
+	families := config.Default().Families
+	families["omarchy"] = config.Family{Detect: "[ -d /usr/share/omarchy ]"}
+	matches := func(probes ...string) func(string) bool {
+		return func(cmd string) bool { return slices.Contains(probes, cmd) }
+	}
+	ubuntu, omarchy := families["ubuntu"].Detect, families["omarchy"].Detect
+	for _, tt := range []struct {
+		name    string
+		probe   func(string) bool
+		want    string
+		wantErr bool
+	}{
+		{"ubuntu", matches(ubuntu), "ubuntu", false},
+		{"omarchy", matches(omarchy), "omarchy", false},
+		{"no match", matches(), "", false},
+		{"two matches", matches(ubuntu, omarchy), "", true},
+	} {
+		got, err := families.Detect(tt.probe)
+		if got != tt.want || (err != nil) != tt.wantErr {
+			t.Errorf("%s: Detect = %q, %v", tt.name, got, err)
+		}
+		if tt.wantErr && (!failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), "omarchy and ubuntu")) {
+			t.Errorf("%s: err = %v, want a usage error that names both", tt.name, err)
+		}
+	}
+}
+
+// The built-in ubuntu probe matches the os-release of Ubuntu only.
+func TestUbuntuProbe(t *testing.T) {
+	dir := t.TempDir()
+	probe := config.Default().Families["ubuntu"].Detect
+	for osRelease, want := range map[string]bool{
+		"NAME=\"Ubuntu\"\nID=ubuntu\nID_LIKE=debian\n":                   true,
+		"NAME=\"Debian GNU/Linux\"\nID=debian\n":                         false,
+		"NAME=\"Linux Mint\"\nID=linuxmint\nID_LIKE=\"ubuntu debian\"\n": false,
+	} {
+		path := filepath.Join(dir, "os-release")
+		if err := os.WriteFile(path, []byte(osRelease), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		err := exec.Command("sh", "-c", strings.ReplaceAll(probe, "/etc/os-release", path)).Run()
+		if (err == nil) != want {
+			t.Errorf("probe on %q: %v, want match %v", osRelease, err, want)
+		}
 	}
 }
 

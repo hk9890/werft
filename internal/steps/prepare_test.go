@@ -224,7 +224,7 @@ func TestPrepareAddsTheKeyOverTheUsersOwnKey(t *testing.T) {
 
 func TestPrepareOmarchyMarksTheDisk(t *testing.T) {
 	w := freshWorld(t)
-	w.shell.omarchy, w.shell.luks = true, true
+	w.shell.omarchy, w.shell.osID, w.shell.luks = true, "arch", true
 	if _, err := w.run(steps.Prepare(), false); err != nil {
 		t.Fatalf("prepare: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestPrepareDroppedSudoCheckBlamesNoPassword(t *testing.T) {
 // no base is taken.
 func TestPrepareDroppedLUKSProbeKeepsTheMarker(t *testing.T) {
 	w := freshWorld(t)
-	w.shell.omarchy, w.shell.luks = true, true
+	w.shell.omarchy, w.shell.osID, w.shell.luks = true, "arch", true
 	must(t, w.fake.SetDomainDescription(vm, "my notes\n"+domxml.LUKSMarker))
 	w.shell.drop["grep -qx crypt"] = true
 	if _, err := w.run(steps.Prepare(), false); err == nil || !strings.Contains(err.Error(), "could not probe the root disk of testvm for LUKS") {

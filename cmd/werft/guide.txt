@@ -71,7 +71,8 @@ Rules:
   and --for is at least 30m. After a reboot, an Ubuntu VM logs the user in
   again, but leaves the keyring locked. On an image with systemd 255, such
   as ubuntu-24-04, --desktop prints a warning: there, the SSH host key of
-  the VM is not checked. The lease goes on.
+  the VM is not checked. The lease goes on. --desktop on an image without
+  a desktop session fails with unsupported (exit 9).
 
   The JSON document has these fields:
 

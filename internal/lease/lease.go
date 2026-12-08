@@ -20,6 +20,7 @@ import (
 
 	"libvirt.org/go/libvirtxml"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/console"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
@@ -100,6 +101,9 @@ type Env struct {
 	View func(domain string)
 	// GuestDir is where a desktop login copies its helpers in the guest.
 	GuestDir string
+	// Families are the guest families of config.toml; a desktop login
+	// needs the session of the family of the image.
+	Families config.Families
 	// Secrets and Terminal read the disk password of a LUKS stock image,
 	// and the guest password of a desktop login.
 	Secrets  secret.Store
@@ -175,8 +179,8 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	if o.Lifetime == 0 {
 		o.Lifetime = Lifetime
 	}
-	if o.Desktop && !steps.HasDesktop(rec.Family) {
-		return Lease{}, failure.New(failure.Unsupported, "%s is a %q guest; --desktop logs in only to an ubuntu or omarchy guest", rec.Name, rec.Family)
+	if o.Desktop && e.Families[rec.Family].Session == "" {
+		return Lease{}, failure.New(failure.Unsupported, "%s is a %q guest, and config.toml names no desktop session for it; --desktop needs one", rec.Name, rec.Family)
 	}
 	if o.Desktop && rec.Systemd == guest.TCPSystemd {
 		e.printf("warning: %s has systemd %d; --desktop sends the guest password over SSH to its TCP address, whose host key werft cannot check", rec.Name, rec.Systemd)
@@ -240,7 +244,7 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	}
 	e.printf("Logging %s in to the desktop of %s", l.User, l.Domain)
 	r.H, r.Shell, r.Out = e.H, shell, e.Out
-	r.Domain, r.User, r.Family, r.GuestDir = l.Domain, l.User, rec.Family, e.GuestDir
+	r.Domain, r.User, r.Families, r.Family, r.GuestDir = l.Domain, l.User, e.Families, rec.Family, e.GuestDir
 	r.Addr = guest.Addr{User: l.User, Host: l.ID}
 	r.SetSecret(pipeline.GuestPassword, guestPassword)
 	return l, steps.Desktop(r)

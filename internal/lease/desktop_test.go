@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
@@ -144,13 +145,15 @@ func TestStartDesktopOnSystemd255(t *testing.T) {
 	}
 }
 
-// TestStartDesktopOnOmarchy: Omarchy logs in by itself, so werft writes no
-// GDM file; it waits for Hyprland and unlocks the keyring with the disk
-// password it typed, which is the guest password, read once.
+// TestStartDesktopOnOmarchy: Omarchy, a family of config.toml without
+// autologin, logs in by itself, so werft writes no GDM file; it waits for
+// Hyprland and unlocks the keyring with the disk password it typed, which
+// is the guest password, read once.
 func TestStartDesktopOnOmarchy(t *testing.T) {
 	f := world(t)
 	sh := &desktopShell{luks: true, session: true}
 	e := desktopEnv(t, f, sh)
+	e.Families["omarchy"] = config.Family{Detect: "[ -d /usr/share/omarchy ]", Session: "Hyprland"}
 	reads := 0
 	e.Secrets, e.Terminal = counting{store{"werft/guest-password": "pw"}, &reads}, noTerminal{}
 	rec := luksRecord()
@@ -230,21 +233,27 @@ func TestStartDesktopWithoutTheGuestPassword(t *testing.T) {
 	}
 }
 
-// TestStartDesktopOfAnUnknownFamily: a family werft cannot log in to fails
-// with unsupported before any secret or libvirt call.
-func TestStartDesktopOfAnUnknownFamily(t *testing.T) {
-	f := world(t)
-	e := env(t, f, &shell{up: true})
-	reads := 0
-	e.Secrets, e.Terminal = counting{store{}, &reads}, noTerminal{}
-	rec := record()
-	rec.Family = ""
-	before := len(f.Calls())
-	if _, err := lease.Start(e, rec, lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword}); !failure.Is(err, failure.Unsupported) {
-		t.Fatalf("Start = %v, want unsupported", err)
-	}
-	if reads != 0 || len(f.Calls()) != before {
-		t.Errorf("Start read %d secrets and called libvirt %v", reads, f.Calls()[before:])
+// TestStartDesktopWithoutASession: an image whose family names no desktop
+// session in config.toml fails with unsupported before any secret or
+// libvirt call. That is a guest of no family, a family that config.toml
+// does not name, and a family without a session.
+func TestStartDesktopWithoutASession(t *testing.T) {
+	for _, family := range []string{"", "omarchy", "server"} {
+		f := world(t)
+		e := env(t, f, &shell{up: true})
+		e.Families["server"] = config.Family{Detect: "[ -f /etc/server ]"}
+		reads := 0
+		e.Secrets, e.Terminal = counting{store{}, &reads}, noTerminal{}
+		rec := record()
+		rec.Family = family
+		before := len(f.Calls())
+		_, err := lease.Start(e, rec, lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword})
+		if !failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "config.toml names no desktop session") {
+			t.Fatalf("family %q: Start = %v, want unsupported", family, err)
+		}
+		if reads != 0 || len(f.Calls()) != before {
+			t.Errorf("family %q: Start read %d secrets and called libvirt %v", family, reads, f.Calls()[before:])
+		}
 	}
 }
 

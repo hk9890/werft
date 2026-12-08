@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
@@ -65,13 +66,16 @@ func must(t *testing.T, err error) {
 	}
 }
 
-// shell is the guest of the temporary domain: it answers the login probe,
-// and for the seal script prints the guest facts and powers the domain off.
+// shell is the guest of the temporary domain: it answers the login probe
+// and the family probes, and for the seal script prints the systemd version
+// and powers the domain off.
 type shell struct {
 	f        *virttest.Fake
 	sealErr  error
 	loginErr error
-	commands []string
+	// notUbuntu makes the guest fail the ubuntu probe.
+	notUbuntu bool
+	commands  []string
 	// xml is the inactive XML of the temporary domain at the seal script.
 	xml string
 }
@@ -84,6 +88,9 @@ func (s *shell) Run(_ context.Context, addr guest.Addr, cmd string, _ io.Reader,
 			name = after
 		}
 	}
+	if strings.Contains(cmd, "/etc/os-release") && s.notUbuntu {
+		return &guest.ExitError{Code: 1}
+	}
 	if !strings.HasPrefix(cmd, "sh -c") {
 		return s.loginErr
 	}
@@ -91,7 +98,7 @@ func (s *shell) Run(_ context.Context, addr guest.Addr, cmd string, _ io.Reader,
 	if s.sealErr != nil {
 		return s.sealErr
 	}
-	_, _ = io.WriteString(stdout, "ubuntu\n259\n")
+	_, _ = io.WriteString(stdout, "259\n")
 	return s.f.DestroyDomain(name)
 }
 
@@ -99,7 +106,7 @@ func env(t *testing.T, f *virttest.Fake, sh guest.Shell) image.Env {
 	return image.Env{
 		Ctx: context.Background(), H: f, Shell: sh, Key: "ssh-ed25519 AAAAseal seal",
 		Pool: "werft", PoolPath: "/werft", Catalog: filepath.Join(t.TempDir(), "images.toml"),
-		User: "tester", WerftKey: "ssh-ed25519 AAAAwerft",
+		User: "tester", WerftKey: "ssh-ed25519 AAAAwerft", Families: config.Default().Families,
 		Global: func() (func(), error) { return func() {}, nil },
 		Now:    func() time.Time { return time.Date(2026, 11, 2, 21, 0, 0, 0, time.UTC) },
 		Sleep:  func(time.Duration) {},
@@ -218,7 +225,7 @@ func (s *tcpShell) Run(ctx context.Context, addr guest.Addr, cmd string, in io.R
 	if s.sealErr != nil {
 		return s.sealErr
 	}
-	_, _ = io.WriteString(stdout, "ubuntu\n255\n")
+	_, _ = io.WriteString(stdout, "255\n")
 	if s.noPoweroff {
 		return nil
 	}
@@ -288,7 +295,7 @@ func TestSeal255LogsInOverDHCP(t *testing.T) {
 	if got := credentialsOf(t, sh.xml); !reflect.DeepEqual(got, want) {
 		t.Errorf("credentials = %q, want %q", got, want)
 	}
-	if got := strings.Join(sh.commands, ", "); got != "root@192.168.122.50 true, root@192.168.122.50 sh" {
+	if got := strings.Join(sh.commands, ", "); got != "root@192.168.122.50 true, root@192.168.122.50 grep, root@192.168.122.50 sh" {
 		t.Errorf("guest commands = %s", got)
 	}
 	if want := guest.ScriptCommand(assets.SealTCP+assets.Seal, "tester", "ssh-ed25519 AAAAwerft", "ssh-ed25519 AAAAseal seal"); sh.script != want {
@@ -409,7 +416,7 @@ func TestSeal256KeepsTheVsockPath(t *testing.T) {
 		if got := credentialsOf(t, sh.xml); !reflect.DeepEqual(got, want) {
 			t.Errorf("credentials = %q, want %q", got, want)
 		}
-		if got := strings.Join(sh.commands, ", "); got != "root@vsock/3 true, root@vsock/3 sh" {
+		if got := strings.Join(sh.commands, ", "); got != "root@vsock/3 true, root@vsock/3 grep, root@vsock/3 sh" {
 			t.Errorf("guest commands = %s", got)
 		}
 		if want := guest.ScriptCommand(assets.Seal, "tester", "ssh-ed25519 AAAAwerft"); sh.script != want {
@@ -535,7 +542,7 @@ func TestSealWritesVolumesAndRecord(t *testing.T) {
 	}
 	// No login after the seal script: it would start an sshd that makes new
 	// host keys.
-	if got := strings.Join(sh.commands, ", "); got != "root@vsock/3 true, root@vsock/3 sh" {
+	if got := strings.Join(sh.commands, ", "); got != "root@vsock/3 true, root@vsock/3 grep, root@vsock/3 sh" {
 		t.Errorf("guest commands = %s", got)
 	}
 	records, err := image.Load(e.Catalog)
@@ -551,6 +558,36 @@ func TestSealWritesVolumesAndRecord(t *testing.T) {
 	}
 	if records, _ := image.Load(e.Catalog); len(records) != 2 {
 		t.Errorf("catalog after two seals = %+v", records)
+	}
+}
+
+// A guest that matches no family probe is sealed with no family.
+func TestSealRecordsNoFamilyOfAnUnknownGuest(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{f: f, notUbuntu: true})
+	s, err := image.Plan(f, "vm", "provision-base")
+	must(t, err)
+	rec, err := s.Run(e)
+	must(t, err)
+	if rec.Family != "" {
+		t.Errorf("family = %q, want none", rec.Family)
+	}
+}
+
+// A guest that matches two family probes fails before the seal script
+// changes it.
+func TestSealRefusesAGuestOfTwoFamilies(t *testing.T) {
+	f := world(t)
+	sh := &scriptShell{shell: shell{f: f}}
+	e := env(t, f, sh)
+	e.Families["debian"] = config.Family{Detect: "grep -qx 'ID=debian' /etc/os-release"}
+	s, err := image.Plan(f, "vm", "provision-base")
+	must(t, err)
+	if _, err := s.Run(e); !failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), "debian and ubuntu") {
+		t.Fatalf("Run = %v, want usage for two families", err)
+	}
+	if sh.script != "" {
+		t.Error("the seal script ran")
 	}
 }
 

@@ -21,7 +21,7 @@ func Prepare() []pipeline.Entry {
 		{Name: "boot", Step: &PrepareBoot{window: w}},
 		{Name: "wait-ssh", Step: &PrepareSSH{window: w}},
 		{Name: "detect-guest", Step: DetectGuest{}},
-		{Name: "autologin", Family: "ubuntu", Step: &Autologin{Prepare: true}},
+		{Name: "autologin", Step: &Autologin{Prepare: true}},
 		{Name: "verify-guest-password", Step: VerifyGuestPassword{}},
 		{Name: "luks-mark", Step: LUKSMark{}},
 		{Name: "hostname", Step: Hostname{}},
@@ -109,7 +109,7 @@ func (p *PrepareSSH) Run(r *pipeline.Run) error {
 		if !failure.Is(err, failure.Timeout) {
 			return err
 		}
-		r.Printf("\n%s has no SSH server. Log in at its desktop, open a terminal and run:\n\n      sudo apt install -y openssh-server                         (Ubuntu)\n      sudo ufw allow ssh && sudo systemctl enable --now sshd     (Omarchy)\n\n  The run continues once SSH answers.\n", r.Domain)
+		r.Printf("\n%s has no SSH server. Log in at its desktop, open a terminal and run:\n\n      sudo apt install -y openssh-server     (Ubuntu)\n\n  On another distribution, install and start an OpenSSH server and allow port 22.\n  The run continues once SSH answers.\n", r.Domain)
 		p.window.show(r)
 		if err := r.PollLogin(personTimeout, "no SSH server answered in "+r.Domain, answers); err != nil {
 			return err

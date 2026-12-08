@@ -5,11 +5,15 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/hk9890/werft/internal/failure"
 )
 
 type Config struct {
@@ -26,6 +30,56 @@ type Config struct {
 	// UserKey is the user's own private key; prepare installs its public
 	// half in build VMs. Empty means none.
 	UserKey string `toml:"user_key"`
+	// Families are the guest families that detect-guest and seal tell
+	// apart: the built-in ubuntu and each [families.<name>] table.
+	Families Families `toml:"families"`
+}
+
+// Family is a kind of guest that werft knows by a probe. It says how the
+// guest logs its user in to the desktop, and which process shows that the
+// desktop session is up.
+type Family struct {
+	// Detect is a shell test that werft runs in the guest; exit status 0
+	// means the guest is of this family.
+	Detect string `toml:"detect"`
+	// Session is the process of the user's desktop session. Empty means the
+	// family has no desktop that werft knows.
+	Session string `toml:"session"`
+	// Autologin is "gdm" when werft turns on automatic login in
+	// /etc/gdm3/custom.conf, and empty when the guest logs its user in by
+	// itself.
+	Autologin string `toml:"autologin"`
+}
+
+// Families maps a family name to its family.
+type Families map[string]Family
+
+// builtinFamilies returns a new map on each call, because the TOML decoder
+// writes the [families] tables of config.toml into it.
+func builtinFamilies() Families {
+	return Families{"ubuntu": {Detect: "grep -qx 'ID=ubuntu' /etc/os-release", Session: "gnome-shell", Autologin: "gdm"}}
+}
+
+// Names are the family names, sorted.
+func (f Families) Names() []string { return slices.Sorted(maps.Keys(f)) }
+
+// Detect runs the detect probe of every family and gives the one family
+// that matches, or "" when none does. Two matches are a usage error, so the
+// result does not depend on the order of the probes.
+func (f Families) Detect(probe func(cmd string) bool) (string, error) {
+	var matched []string
+	for _, name := range f.Names() {
+		if probe(f[name].Detect) {
+			matched = append(matched, name)
+		}
+	}
+	switch len(matched) {
+	case 0:
+		return "", nil
+	case 1:
+		return matched[0], nil
+	}
+	return "", failure.New(failure.Usage, "the guest matches the families %s; make their detect probes in config.toml exclusive", strings.Join(matched, " and "))
 }
 
 // RecipeFor is the recipe path of build VM vm, empty when there is none.
@@ -40,7 +94,7 @@ func (c Config) RecipeFor(vm string) string {
 func (c Config) PoolPath() string { return filepath.Join("/var/lib/libvirt/images", c.Pool) }
 
 func Default() Config {
-	return Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "~/.ssh/id_ed25519"}
+	return Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "~/.ssh/id_ed25519", Families: builtinFamilies()}
 }
 
 // Path is $XDG_CONFIG_HOME/werft/config.toml, else ~/.config/werft/config.toml.
@@ -76,6 +130,15 @@ func Load(path string) (Config, error) {
 	}
 	if c.Pool == "" {
 		return Config{}, fmt.Errorf("read %s: pool is empty", path)
+	}
+	for _, name := range c.Families.Names() {
+		f := c.Families[name]
+		if f.Detect == "" {
+			return Config{}, fmt.Errorf("read %s: families.%s: detect is empty", path, name)
+		}
+		if f.Autologin != "" && f.Autologin != "gdm" {
+			return Config{}, fmt.Errorf(`read %s: families.%s: autologin is %q; set "gdm" or leave it out`, path, name, f.Autologin)
+		}
 	}
 	return resolvePaths(filepath.Dir(path), c), nil
 }

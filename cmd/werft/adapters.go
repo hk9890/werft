@@ -94,6 +94,7 @@ func (c *cli) newBuildVMRun(name string, yes bool, out io.Writer, p pipeline.Pro
 		SSHConfig: dir.SSHConfig(),
 		SSHKey:    dir.SSHKey(),
 		UserKey:   cfg.UserKey,
+		Families:  cfg.Families,
 		Addr:      guest.Addr{User: u.Username},
 	}).Init()
 	return r, close, nil

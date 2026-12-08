@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
@@ -94,8 +95,8 @@ func env(t *testing.T, f *virttest.Fake, sh *shell) lease.Env {
 	dir := state.Dir(t.TempDir())
 	must(t, os.WriteFile(dir.Images(), []byte(catalogTOML), 0o600))
 	return lease.Env{
-		Ctx: context.Background(), H: f, Dir: dir, Prefix: "werft-",
-		Shell: func(config string) guest.Shell { sh.config = config; return sh },
+		Ctx: context.Background(), H: f, Dir: dir, Prefix: "werft-", Families: config.Default().Families,
+		Shell: func(sshConfig string) guest.Shell { sh.config = sshConfig; return sh },
 		NewKey: func(path string) error {
 			if err := os.WriteFile(path, []byte("private"), 0o600); err != nil {
 				return err

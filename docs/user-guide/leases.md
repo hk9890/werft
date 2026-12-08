@@ -39,8 +39,10 @@ A lease runs headless: the guest desktop runs, but no window opens on the host.
 
 - `--view` opens a `virt-viewer` window.
 - `--desktop` logs the user in to the desktop and unlocks the login keyring with the guest
-  password. Without it, an Ubuntu lease stops at the login screen. It works on `ubuntu` and
-  `omarchy` guests, and needs a lifetime of at least 30 minutes.
+  password. Without it, an Ubuntu lease stops at the login screen. It works on an image whose
+  [guest family](configuration.md#guest-families) names a desktop session, such as the built-in
+  `ubuntu`, and needs a lifetime of at least 30 minutes. On another image it fails with
+  `unsupported`.
 - On a guest with systemd 255, such as Ubuntu 24.04, `--desktop` prints a warning and goes on: the
   password goes to a network address whose SSH host key werft cannot check.
 

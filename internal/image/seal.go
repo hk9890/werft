@@ -14,6 +14,7 @@ import (
 
 	"libvirt.org/go/libvirtxml"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/console"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
@@ -210,6 +211,9 @@ type Env struct {
 	// prepare installed for it, or empty.
 	User     string
 	WerftKey string
+	// Families are the guest families of config.toml; the seal records the
+	// one the guest matches.
+	Families config.Families
 	// Global takes the global lock.
 	Global func() (release func(), err error)
 	// DiskPassword says where the disk password of a LUKS build VM comes
@@ -468,12 +472,17 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 	if err != nil {
 		return err
 	}
+	if rec.Family, err = e.Families.Detect(func(cmd string) bool {
+		return e.Shell.Run(r.Ctx, addr, cmd, nil, io.Discard, io.Discard) == nil
+	}); err != nil {
+		return err
+	}
 	e.printf("Removing the machine-id, hostname and SSH host keys of %s; it powers off after", rec.Name)
 	var out bytes.Buffer
 	if err := e.Shell.Run(r.Ctx, addr, s.script(e), nil, &out, e.Out); err != nil {
 		return failure.Wrap(failure.Failed, err, "the seal script failed in %s", rec.Name)
 	}
-	if rec.Family, rec.Systemd, err = guestFacts(out.String()); err != nil {
+	if rec.Systemd, err = systemdFact(out.String()); err != nil {
 		return err
 	}
 	return r.Poll(shutdownTimeout, 2*time.Second, rec.Name+" did not power off", func() bool {
@@ -544,14 +553,11 @@ func vsockCID(h virt.Hypervisor, name string) (uint32, error) {
 	return cid, nil
 }
 
-// guestFacts reads the family and systemd version the seal script prints.
-func guestFacts(out string) (family string, systemd int, err error) {
-	lines := strings.Fields(out)
-	if len(lines) == 2 {
-		systemd, err = strconv.Atoi(lines[1])
+// systemdFact reads the systemd version the seal script prints.
+func systemdFact(out string) (int, error) {
+	systemd, err := strconv.Atoi(strings.TrimSpace(out))
+	if err != nil {
+		return 0, failure.New(failure.Failed, "the seal script printed %q, not the systemd version", out)
 	}
-	if len(lines) != 2 || err != nil {
-		return "", 0, failure.New(failure.Failed, "the seal script printed %q, not the guest family and systemd version", out)
-	}
-	return lines[0], systemd, nil
+	return systemd, nil
 }

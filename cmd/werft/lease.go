@@ -131,6 +131,7 @@ func (c *cli) cmdLease(args []string) error {
 	env := c.leaseEnv(h, dir)
 	env.Ctx = ctx
 	env.MemoryBudget = cfg.MemoryBudgetMiB << 20
+	env.Families = cfg.Families
 	c.reapFirst(env)
 	if *view {
 		env.View = func(domain string) {

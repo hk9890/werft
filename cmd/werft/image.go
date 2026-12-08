@@ -81,7 +81,7 @@ func (c *cli) cmdSeal(args []string) error {
 	rec, err := s.Run(image.Env{
 		Ctx: ctx, H: h, Shell: shell, Key: key,
 		Pool: cfg.Pool, PoolPath: cfg.PoolPath(), Catalog: dir.Images(),
-		User: u.Username, WerftKey: publicKey(dir.SSHKey() + ".pub"),
+		User: u.Username, WerftKey: publicKey(dir.SSHKey() + ".pub"), Families: cfg.Families,
 		Global:       globalLock(dir),
 		DiskPassword: spec, Secrets: c.secretStore(), Terminal: prompter{c},
 		Now: time.Now, Out: c.stderr,
