@@ -34,7 +34,7 @@ type = "sudo-grant"
 type = "upload"
 
 # A fresh Ubuntu runs apt-daily right after boot, and its timers can start it
-# again later: the wait stops the timers and waits the jobs out, and the EXIT
+# again later: the wait masks the timers and waits the jobs out, and the EXIT
 # trap starts the timers again once the install is done.
 [[steps]]
 type = "run"
