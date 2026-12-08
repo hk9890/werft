@@ -45,7 +45,7 @@ func TestBuildVMRunTakesTheUserKeyFromConfig(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			hasUserKey := strings.Contains(string(sshConfig), "IdentityFile /home/u/.ssh/id_ed25519")
+			hasUserKey := strings.Contains(string(sshConfig), `IdentityFile "/home/u/.ssh/id_ed25519"`)
 			if hasUserKey != (tt.wantKey != "") {
 				t.Errorf("ssh_config:\n%s", sshConfig)
 			}

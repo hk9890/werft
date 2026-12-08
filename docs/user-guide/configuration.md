@@ -43,7 +43,9 @@ session = "gnome-shell"                            # process of the user's deskt
 autologin = "gdm"                                  # "gdm" or "": the guest logs its user in by itself
 ```
 
-- `detect` is required. werft runs it in the guest.
+- `detect` is required. werft runs it in the guest: as the guest user in `detect-guest`, and as
+  root in `seal`. Write a probe that gives the same result for both, so no `~`, `$HOME` or user
+  `PATH`.
 - `session` is the process that shows that the user's desktop session runs. Without it,
   `wait-session` and `lease --desktop` fail with `unsupported`.
 - `autologin = "gdm"` makes the `autologin` step turn on automatic login in

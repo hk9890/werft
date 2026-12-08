@@ -65,11 +65,16 @@ func (f Families) Names() []string { return slices.Sorted(maps.Keys(f)) }
 
 // Detect runs the detect probe of every family and gives the one family
 // that matches, or "" when none does. Two matches are a usage error, so the
-// result does not depend on the order of the probes.
-func (f Families) Detect(probe func(cmd string) bool) (string, error) {
+// result does not depend on the order of the probes. An error of probe, such
+// as a failed login, stops the detection: it says nothing about the family.
+func (f Families) Detect(probe func(cmd string) (bool, error)) (string, error) {
 	var matched []string
 	for _, name := range f.Names() {
-		if probe(f[name].Detect) {
+		ok, err := probe(f[name].Detect)
+		if err != nil {
+			return "", err
+		}
+		if ok {
 			matched = append(matched, name)
 		}
 	}
@@ -133,12 +138,18 @@ func Load(path string) (Config, error) {
 	}
 	for _, name := range c.Families.Names() {
 		f := c.Families[name]
+		if name == "" {
+			return Config{}, fmt.Errorf("read %s: a family has an empty name", path)
+		}
 		if f.Detect == "" {
 			return Config{}, fmt.Errorf("read %s: families.%s: detect is empty", path, name)
 		}
 		if f.Autologin != "" && f.Autologin != "gdm" {
 			return Config{}, fmt.Errorf(`read %s: families.%s: autologin is %q; set "gdm" or leave it out`, path, name, f.Autologin)
 		}
+	}
+	if strings.Contains(c.UserKey, `"`) {
+		return Config{}, fmt.Errorf("read %s: user_key %q has a double quote, which an ssh_config cannot hold", path, c.UserKey)
 	}
 	return resolvePaths(filepath.Dir(path), c), nil
 }

@@ -36,7 +36,7 @@ type = "sudo-grant"
 [[steps]]
 type = "run"
 family = "ubuntu"
-command = "timeout 1800 sh -c 'while systemctl list-jobs | grep -q apt-daily || sudo fuser /var/lib/dpkg/lock-frontend /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do sleep 10; done' && sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y git curl"
+command = "timeout 1800 sh -c 'while systemctl list-jobs | grep -q apt-daily || sudo fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do sleep 10; done' || { echo 'apt is still busy after 30 min; see systemctl list-jobs' >&2; exit 1; }; sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y git curl"
 
 [[steps]]
 type = "undo"

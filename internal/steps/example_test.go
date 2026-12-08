@@ -23,7 +23,7 @@ func TestExampleRecipeProvisions(t *testing.T) {
 	w.assertSequence("the example grants sudo, waits for apt, installs, then clones and snapshots",
 		"^RevertSnapshot testvm provision-base$", "^StartDomain testvm$",
 		"^ssh sudo .*NOPASSWD:ALL.* sh 'tester' '/etc/sudoers.d/90-werft-provision'$",
-		"grep -q apt-daily .*done' && sudo apt-get update && .*apt-get .*install -y git curl$",
+		"grep -q apt-daily .*done' || { echo 'apt is still busy.*exit 1; }; sudo apt-get update && .*apt-get .*install -y git curl$",
 		"^ssh sudo .*rm -f .* sh '/etc/sudoers.d/90-werft-provision'$",
 		"systemctl poweroff", "^DefineDomain testvm-full$", "^CreateSnapshot testvm-full clean$")
 }

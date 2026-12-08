@@ -472,8 +472,12 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 	if err != nil {
 		return err
 	}
-	if rec.Family, err = e.Families.Detect(func(cmd string) bool {
-		return e.Shell.Run(r.Ctx, addr, cmd, nil, io.Discard, io.Discard) == nil
+	if rec.Family, err = e.Families.Detect(func(cmd string) (bool, error) {
+		held, err := guest.Holds(e.Shell.Run(r.Ctx, addr, cmd, nil, io.Discard, io.Discard))
+		if err != nil {
+			return false, failure.Wrap(failure.Failed, err, "could not run the family probes in %s", rec.Name)
+		}
+		return held, nil
 	}); err != nil {
 		return err
 	}

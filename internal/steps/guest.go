@@ -86,7 +86,13 @@ func (DetectGuest) Check(*pipeline.Run) error { return nil }
 
 func (DetectGuest) Run(r *pipeline.Run) error {
 	var err error
-	if r.Family, err = r.Families.Detect(r.Probe); err != nil {
+	if r.Family, err = r.Families.Detect(func(cmd string) (bool, error) {
+		held, err := guest.Holds(r.Shell.Run(r.Ctx, r.Addr, cmd, nil, io.Discard, io.Discard))
+		if err != nil {
+			return false, failure.Wrap(failure.Failed, err, "could not run the family probes in %s", r.Domain)
+		}
+		return held, nil
+	}); err != nil {
 		return err
 	}
 	out, err := r.Output(systemdVersion, nil)

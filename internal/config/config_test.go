@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -43,6 +44,8 @@ func TestLoad(t *testing.T) {
 		{"syntax error", write(t, `pool = `), config.Config{}, "read "},
 		{"family without detect", write(t, "[families.debian]\nsession = \"gnome-shell\"\n"), config.Config{}, "families.debian: detect is empty"},
 		{"family with another autologin", write(t, "[families.debian]\ndetect = \"true\"\nautologin = \"sddm\"\n"), config.Config{}, `families.debian: autologin is "sddm"`},
+		{"family without a name", write(t, "[families.\"\"]\ndetect = \"true\"\n"), config.Config{}, "a family has an empty name"},
+		{"user key with a double quote", write(t, "user_key = '~/a\"b'\n"), config.Config{}, "has a double quote"},
 		{"unknown family key", write(t, "[families.debian]\ndetect = \"true\"\ndesktop = \"gnome\"\n"), config.Config{}, "unknown keys: families.debian.desktop"},
 	}
 	for _, tt := range tests {
@@ -111,13 +114,14 @@ func TestFamilies(t *testing.T) {
 func TestDetect(t *testing.T) {
 	families := config.Default().Families
 	families["omarchy"] = config.Family{Detect: "[ -d /usr/share/omarchy ]"}
-	matches := func(probes ...string) func(string) bool {
-		return func(cmd string) bool { return slices.Contains(probes, cmd) }
+	matches := func(probes ...string) func(string) (bool, error) {
+		return func(cmd string) (bool, error) { return slices.Contains(probes, cmd), nil }
 	}
+	loginFails := func(string) (bool, error) { return false, errors.New("ssh: connection timed out") }
 	ubuntu, omarchy := families["ubuntu"].Detect, families["omarchy"].Detect
 	for _, tt := range []struct {
 		name    string
-		probe   func(string) bool
+		probe   func(string) (bool, error)
 		want    string
 		wantErr bool
 	}{
@@ -125,12 +129,13 @@ func TestDetect(t *testing.T) {
 		{"omarchy", matches(omarchy), "omarchy", false},
 		{"no match", matches(), "", false},
 		{"two matches", matches(ubuntu, omarchy), "", true},
+		{"login fails", loginFails, "", true},
 	} {
 		got, err := families.Detect(tt.probe)
 		if got != tt.want || (err != nil) != tt.wantErr {
 			t.Errorf("%s: Detect = %q, %v", tt.name, got, err)
 		}
-		if tt.wantErr && (!failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), "omarchy and ubuntu")) {
+		if tt.name == "two matches" && (!failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), "omarchy and ubuntu")) {
 			t.Errorf("%s: err = %v, want a usage error that names both", tt.name, err)
 		}
 	}

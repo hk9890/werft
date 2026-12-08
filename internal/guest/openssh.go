@@ -98,7 +98,7 @@ func WriteConfig(path, key string, userKeys ...string) error {
 	fmt.Fprintf(&b, "  ProxyCommand %s %%h %%p\n", SSHProxy)
 	b.WriteString("  ProxyUseFdpass yes\n")
 	b.WriteString("Host *\n")
-	fmt.Fprintf(&b, "  IdentityFile %s\n", key)
+	fmt.Fprintf(&b, "  IdentityFile %s\n", configArg(key))
 	b.WriteString("  IdentitiesOnly yes\n")
 	b.WriteString("  BatchMode yes\n")
 	b.WriteString("  ConnectTimeout 5\n")
@@ -107,7 +107,7 @@ func WriteConfig(path, key string, userKeys ...string) error {
 	b.WriteString("  LogLevel ERROR\n")
 	fmt.Fprintf(&b, "Match !tagged %s\n", keyOnlyTag)
 	for _, k := range userKeys {
-		fmt.Fprintf(&b, "  IdentityFile %s\n", k)
+		fmt.Fprintf(&b, "  IdentityFile %s\n", configArg(k))
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
@@ -171,3 +171,7 @@ func EnsureKey(path string) error {
 	}
 	return nil
 }
+
+// configArg is path as one argument of an ssh_config line: in double quotes,
+// with % doubled, because ssh expands % tokens in IdentityFile.
+func configArg(path string) string { return `"` + strings.ReplaceAll(path, "%", "%%") + `"` }
