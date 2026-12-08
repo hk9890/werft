@@ -48,8 +48,7 @@ autologin = "gdm"                                  # "gdm" or "": the guest logs
   `PATH`.
 - `session` is the process that shows that the user's desktop session runs. Without it,
   `wait-session` and `lease --desktop` fail with `unsupported`.
-- `autologin = "gdm"` makes the `autologin` step turn on automatic login in
-  `/etc/gdm3/custom.conf`. Without it, the guest logs its user in by itself, and `autologin` does
+- `autologin = "gdm"` makes the `autologin` step turn on GDM automatic login. Without it, the guest logs its user in by itself, and `autologin` does
   nothing.
 - A `[families.<name>]` table adds a family. A table with the name `ubuntu` replaces the built-in
   family.
