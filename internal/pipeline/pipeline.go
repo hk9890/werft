@@ -17,6 +17,7 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+	"time"
 
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/secret"
@@ -66,9 +67,11 @@ type pushed struct {
 	cleaner Cleaner
 }
 
-// Execute runs the entries. On failure it leaves the domain running and
-// names the SSH command and the log in the error.
-func Execute(r *Run, entries []Entry) error {
+// Preflight does everything Execute does before the first step runs: the
+// checks, the questions and the secrets. It changes nothing. A batch calls
+// it for every build VM first, so every question and secret comes before
+// the first VM changes.
+func Preflight(r *Run, entries []Entry) error {
 	for _, e := range entries {
 		if err := e.Step.Check(r); err != nil {
 			return err
@@ -80,7 +83,13 @@ func Execute(r *Run, entries []Entry) error {
 	if err := r.askQuestions(); err != nil {
 		return err
 	}
-	if err := r.readSecrets(); err != nil {
+	return r.readSecrets()
+}
+
+// Execute runs Preflight, then the entries. On failure it leaves the domain
+// running and names the SSH command and the log in the error.
+func Execute(r *Run, entries []Entry) error {
+	if err := Preflight(r, entries); err != nil {
 		return err
 	}
 	ctx, stop := signal.NotifyContext(r.Ctx, os.Interrupt, syscall.SIGTERM)
@@ -103,10 +112,10 @@ func run(r *Run, entries []Entry) error {
 			return failure.Wrap(failure.Failed, err, "interrupted before %s", e.Name)
 		}
 		if e.Family != "" && e.Family != r.Family {
-			r.Printf("[%d/%d] %s: skipped, %s is no %s guest", i+1, len(entries), e.Name, r.Domain, e.Family)
+			r.Printf("[%d/%d] %s %s: skipped, %s is no %s guest", i+1, len(entries), r.Now().Format(time.TimeOnly), e.Name, r.Domain, e.Family)
 			continue
 		}
-		r.Printf("[%d/%d] %s", i+1, len(entries), e.Name)
+		r.Printf("[%d/%d] %s %s", i+1, len(entries), r.Now().Format(time.TimeOnly), e.Name)
 		if c, ok := e.Step.(Cleaner); ok {
 			r.stack = append(r.stack, pushed{id: e.id(), cleaner: c})
 		}

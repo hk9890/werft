@@ -106,6 +106,20 @@ func TestChecksAndSecretsComeBeforeAnyRun(t *testing.T) {
 	}
 }
 
+func TestPreflightRunsNoStep(t *testing.T) {
+	var log []string
+	r := newRun(&log)
+	err := pipeline.Preflight(r, []pipeline.Entry{
+		{Name: "a", Step: &stub{name: "a", log: &log, ask: "go on?", declare: "s1"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"check a", "confirm go on?", "secret s1"}; !slices.Equal(log, want) {
+		t.Errorf("log = %q\nwant  %q", log, want)
+	}
+}
+
 func TestFailureStopsAndPopsCleanupsInReverse(t *testing.T) {
 	var log []string
 	r := newRun(&log)

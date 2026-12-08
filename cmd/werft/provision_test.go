@@ -1,10 +1,17 @@
 package main
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/hk9890/werft/internal/state"
+	"github.com/hk9890/werft/internal/virt"
 )
 
 // The log of a failed provision ends with the failure, as stderr does, so
@@ -61,5 +68,208 @@ func TestProvisionKeyNeedsAUSBPassthroughStep(t *testing.T) {
 	r := runCLI("", false, "provision", "--key", "/media/tester/BACKUP", "--recipe", recipe, "vm")
 	if r.code != 2 || !strings.Contains(r.stderr, "has no usb-passthrough step") {
 		t.Errorf("provision --key = %+v", r)
+	}
+}
+
+// batchHost is an rpHost with the build VMs vm1, vm2 and vm3 besides vm,
+// and a terminal that gives answers in turn.
+type batchHost struct {
+	*rpHost
+	answers []string
+	asked   int
+	// lookups counts the keyring reads.
+	lookups int
+}
+
+func (bh *batchHost) Lookup(map[string]string) (string, error) {
+	bh.lookups++
+	return "guest-secret", nil
+}
+
+func (bh *batchHost) Show(string) (string, error) { return "", errors.New("no pass") }
+
+func newBatchHost(t *testing.T) *batchHost {
+	t.Helper()
+	rh := newRPHost(t)
+	for _, name := range []string{"vm1", "vm2", "vm3"} {
+		x := strings.NewReplacer(">vm<", ">"+name+"<", "/vm_VARS", "/"+name+"_VARS", "/img/vm.", "/img/"+name+".").Replace(rpVM)
+		if _, err := rh.fake.DefineDomain(x); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return &batchHost{rpHost: rh}
+}
+
+func (bh *batchHost) run(args ...string) result {
+	var out, errOut bytes.Buffer
+	c := &cli{
+		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut, tty: true,
+		dial:    func() (virt.Hypervisor, error) { return bh.fake, nil },
+		secrets: bh,
+		readSecret: func() (string, error) {
+			bh.asked++
+			return bh.answers[bh.asked-1], nil
+		},
+	}
+	code := c.run(args)
+	return result{code: code, stdout: out.String(), stderr: errOut.String()}
+}
+
+func (bh *batchHost) start(t *testing.T, names ...string) {
+	t.Helper()
+	for _, name := range names {
+		if err := bh.fake.StartDomain(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func (bh *batchHost) snapshotsTaken() []string {
+	var taken []string
+	for _, call := range bh.fake.Calls() {
+		if strings.HasPrefix(call, "CreateSnapshot ") {
+			taken = append(taken, call)
+		}
+	}
+	return taken
+}
+
+// writeTestRecipe writes a recipe that takes the reset point x, which a
+// running VM refuses, after extra.
+func writeTestRecipe(t *testing.T, extra string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "recipe.toml")
+	if err := os.WriteFile(path, []byte(extra+"[[steps]]\ntype = \"snapshot\"\nlabel = \"x\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestProvisionBatchRunsEachBuildVM(t *testing.T) {
+	bh := newBatchHost(t)
+	r := bh.run("provision", "--recipe", writeTestRecipe(t, ""), "vm1", "vm2")
+	if r.code != 0 {
+		t.Fatalf("provision = %+v", r)
+	}
+	if len(bh.snapshotsTaken()) != 2 {
+		t.Errorf("snapshots taken: %q", bh.snapshotsTaken())
+	}
+	for _, want := range []string{"== 1/2 vm1", "== 2/2 vm2"} {
+		if !strings.Contains(r.stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, r.stderr)
+		}
+	}
+	if !regexp.MustCompile(`\[1/1\] \d\d:\d\d:\d\d snapshot`).MatchString(r.stderr) {
+		t.Errorf("no step line with the time:\n%s", r.stderr)
+	}
+	for _, want := range []string{"BUILD VM", "vm1  ", "vm2  ", "ready", "provision-vm2-", "new: vm1, vm2"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("summary lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	logs, _ := filepath.Glob(filepath.Join(os.Getenv("XDG_STATE_HOME"), "werft", "logs", "provision-vm*.log"))
+	if len(logs) != 2 {
+		t.Errorf("logs = %q, want one per build VM", logs)
+	}
+}
+
+func TestProvisionBatchGoesOnAfterAFailedBuildVM(t *testing.T) {
+	bh := newBatchHost(t)
+	bh.start(t, "vm2")
+	r := bh.run("--json", "provision", "--recipe", writeTestRecipe(t, ""), "vm1", "vm2", "vm3")
+	if r.code != 4 {
+		t.Fatalf("provision = %+v, want the exit code of the conflict of vm2", r)
+	}
+	var entries []map[string]any
+	if err := json.Unmarshal([]byte(r.stdout), &entries); err != nil {
+		t.Fatalf("stdout is no JSON list: %v\n%s", err, r.stdout)
+	}
+	var got []string
+	for _, e := range entries {
+		got = append(got, e["build_vm"].(string)+" "+e["result"].(string))
+	}
+	if strings.Join(got, ", ") != "vm1 ready, vm2 failed, vm3 ready" {
+		t.Errorf("results = %q", got)
+	}
+	if e := entries[1]["error"].(map[string]any); e["kind"] != "conflict" || entries[1]["log"] == "" {
+		t.Errorf("vm2 = %v", entries[1])
+	}
+	if !strings.Contains(r.stderr, "werft: ") || !strings.Contains(r.stderr, "vm2 is left running for inspection") {
+		t.Errorf("stderr does not name the failure of vm2:\n%s", r.stderr)
+	}
+}
+
+func TestProvisionBatchChangesNothingWhenAPreflightFails(t *testing.T) {
+	bh := newBatchHost(t)
+	recipe := writeTestRecipe(t, "")
+	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2", "nope"); r.code != 3 {
+		t.Errorf("provision with a missing VM = %+v", r)
+	}
+	dir, err := state.Root()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := dir.LockDomain("vm2-full")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Release() }()
+	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || !strings.Contains(r.stderr, "another werft run works on vm2-full") {
+		t.Errorf("provision with a held lock = %+v", r)
+	}
+	if taken := bh.snapshotsTaken(); len(taken) != 0 {
+		t.Errorf("a failed preflight changed something: %q", taken)
+	}
+}
+
+func TestProvisionBatchAsksATypedSecretOnce(t *testing.T) {
+	bh := newBatchHost(t)
+	// The run step never runs: the snapshot before it fails on a running VM.
+	recipe := writeTestRecipe(t, "[secrets.p]\nprompt = \"Passphrase\"\n")
+	recipe2 := strings.TrimSuffix(recipe, ".toml") + "2.toml"
+	data, _ := os.ReadFile(recipe)
+	if err := os.WriteFile(recipe2, append(data, "[[steps]]\ntype = \"run\"\ncommand = \"true\"\nsecret = \"p\"\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bh.start(t, "vm1", "vm2")
+	bh.answers = []string{"s", "s"}
+	if r := bh.run("provision", "--recipe", recipe2, "vm1", "vm2"); r.code != 4 || bh.asked != 2 {
+		t.Errorf("provision = %+v, asked %d times, want 2: typed and confirmed once for both VMs", r, bh.asked)
+	}
+
+	bh.answers, bh.asked = []string{"s", "t"}, 0
+	r := bh.run("provision", "--recipe", recipe2, "vm1", "vm2")
+	if r.code != 10 || !strings.Contains(r.stderr, "the two answers to \"Passphrase\" differ") {
+		t.Errorf("provision with two answers = %+v", r)
+	}
+	if taken := bh.snapshotsTaken(); len(taken) != 0 {
+		t.Errorf("snapshots taken: %q", taken)
+	}
+}
+
+func TestProvisionBatchReadsAStoredSecretOnce(t *testing.T) {
+	bh := newBatchHost(t)
+	// poweroff declares the guest password; it never runs, because the
+	// snapshot before it fails on a running VM.
+	recipe := writeTestRecipe(t, "[guest_password]\nkeyring = { service = \"werft\", username = \"tester\" }\n")
+	data, _ := os.ReadFile(recipe)
+	if err := os.WriteFile(recipe, append(data, "[[steps]]\ntype = \"poweroff\"\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bh.start(t, "vm1", "vm2")
+	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || bh.lookups != 1 {
+		t.Errorf("provision = %+v, keyring read %d times, want once for the batch", r, bh.lookups)
+	}
+}
+
+func TestProvisionOneBuildVMKeepsItsJSON(t *testing.T) {
+	bh := newBatchHost(t)
+	r := bh.run("--json", "provision", "--recipe", writeTestRecipe(t, ""), "vm1")
+	var got map[string]string
+	if r.code != 0 || json.Unmarshal([]byte(r.stdout), &got) != nil {
+		t.Fatalf("provision = %+v", r)
+	}
+	if got["build_vm"] != "vm1" || got["domain"] != "vm1" || !strings.Contains(got["log"], "provision-vm1-") || len(got) != 3 {
+		t.Errorf("JSON = %v", got)
 	}
 }
