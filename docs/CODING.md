@@ -74,7 +74,8 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   `internal/repocheck` fails on a home or mount path, a `user`, `username` or `User` value, or a
   GitHub repository outside its allowlists.
 - **Guest assets**: put the file in `internal/guest/assets/`, add a `//go:embed` variable in
-  `assets.go`, and add it to `Helpers()` when the `upload` step must copy it.
+  `assets.go`, and add it to `Helpers()` only when a built-in step or command runs it. A script
+  that a recipe sources belongs to the recipe owner, who names it in `upload` `files`.
 
 ## Add a command
 

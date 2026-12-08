@@ -53,7 +53,7 @@ werft uses the first line of the item or entry.
 | `hostname` | | Sets the guest hostname to the VM name |
 | `luks-mark` | | Records whether the root disk is encrypted |
 | `autologin` | | Turns GDM autologin on until the cleanup |
-| `upload` | `files` | Empties the guest directory, and copies the werft helpers and your files into it |
+| `upload` | `files` | Empties the guest directory, and copies the werft helpers of `unlock-keyring` and `pinentry` and your files into it |
 | `wait-session` | | Waits for the desktop session |
 | `unlock-keyring` | | Unlocks the default keyring with the guest password; needs `upload` |
 | `sudo-grant` | | Grants passwordless sudo until the cleanup |

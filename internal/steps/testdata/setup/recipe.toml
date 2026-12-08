@@ -43,7 +43,7 @@ family = "ubuntu"
 
 [[steps]]
 type = "upload"
-files = ["bootstrap.sh"]
+files = ["bootstrap.sh", "wait-for-package-manager.sh"]
 
 [[steps]]
 type = "wait-session"
@@ -76,7 +76,7 @@ family = "omarchy"
 [[steps]]
 type = "upload"
 family = "omarchy"
-files = ["bootstrap.sh"]
+files = ["bootstrap.sh", "wait-for-package-manager.sh"]
 
 [[steps]]
 type = "wait-session"
