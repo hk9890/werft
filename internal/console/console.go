@@ -97,7 +97,7 @@ var ErrOpened = failure.New(failure.Failed, "the disk is open already; nothing w
 
 // DefaultPrompt waits for a screen that holds still for 40 s. The prompt
 // waits as long as it takes; the firmware screen of Omarchy held still for
-// 23 s on the first boot of a copied disk, and vm's 8 s typed into it.
+// 23 s on the first boot of a copied disk, and a fixed 8 s wait typed into it.
 var DefaultPrompt = Prompt{Timeout: 180 * time.Second, Interval: 2 * time.Second, Still: 20}
 
 func (p Prompt) sleep(ctx context.Context) {

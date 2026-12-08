@@ -9,7 +9,7 @@ import (
 	"github.com/hk9890/werft/internal/steps"
 )
 
-// The key stick scenarios of vm_test.sh: the host lets go of the stick only
+// The USB stick scenarios of vm_test.sh: the host lets go of the stick only
 // for the guest, and gets it back however the run ends.
 
 func TestProvisionNeedsTheStick(t *testing.T) {

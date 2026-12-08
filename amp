@@ -1,0 +1,44 @@
+[licenses:check] $ out=$(mktemp)
+[licenses:check] $ out=$(mktemp)
+[fmt:check] $ # 2>&1 folds goimports' own diagnostics into $OUT so a broken run cannot pass.
+[fmt:check] $ # 2>&1 folds goimports' own diagnostics into $OUT so a broken run cannot pass.
+[tidy:check] $ go mod tidy -diff
+[tidy:check] $ go mod tidy -diff
+[release:check] $ goreleaser check
+[build] [release:check] $ goreleaser check
+[build] $ VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+$ VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+[lint] $ golangci-lint run --timeout=5m ./...
+[lint] $ golangci-lint run --timeout=5m ./...
+[vet] $ go vet ./... && go vet -tags=live ./...
+[vet] $ go vet ./... && go vet -tags=live ./...
+[docs:check] $ go test -count=1 ./internal/repocheck
+[docs:check] $ go test -count=1 ./internal/repocheck
+[release:check]   • checking                                  path=.goreleaser.yaml
+[release:check]   • checking                                  path=.goreleaser.yaml
+[tidy:check] Finished in 24.1ms
+[tidy:check] Finished in 24.1ms
+[release:check]   • 1 configuration file(s) validated
+[release:check]   • thanks for using GoReleaser!
+[release:check] Finished in 24.7ms
+[release:check]   • 1 configuration file(s) validated
+[release:check]   • thanks for using GoReleaser!
+[release:check] Finished in 24.7ms
+[test][test]  $ gotestsum --format pkgname-and-test-fails -- -race ./...$ gotestsum --format pkgname-and-test-fails -- -race ./...
+
+[licenses:check] Finished in 84.1ms
+[licenses:check] Finished in 84.1ms
+[fmt:check] Finished in 150.2ms
+[fmt:check] Finished in 150.2ms
+[docs:check] Finished in 185.7ms
+[docs:check] Finished in 185.7ms
+[build] Finished in 345.0ms
+[build] Finished in 345.0ms
+[vet] Finished in 511.7ms
+[vet] Finished in 511.7ms
+[lint] Finished in 775.2ms
+[lint] Finished in 775.2ms
+[test] Finished in 8.88s
+[test] Finished in 8.88s
+Finished in 8.92s
+Finished in 8.92s

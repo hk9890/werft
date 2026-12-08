@@ -40,7 +40,7 @@ Use `werft` first; it reads and changes nothing:
 
 ```
 werft list --json              # every domain: state, disk use, reset points, address, lease VM or not
-werft snapshots <name> --json  # reset points, those of vm included
+werft snapshots <name> --json  # reset points
 ```
 
 Use `virsh -r` (read-only connection) for what `werft` does not show:
@@ -53,9 +53,6 @@ virsh -r -c qemu:///system snapshot-dumpxml <domain> <label>   # the definition 
 virsh -r -c qemu:///system net-dhcp-leases default
 virsh -r -c qemu:///system vol-list <pool>
 ```
-
-`snapshot-list` shows libvirt metadata only. A reset point of `vm` has none; `werft snapshots`
-shows it.
 
 `seal` reads the systemd line (`werft: the guest has systemd <N>`) from the definition in the
 reset point, not from the live definition. When `seal` refuses a guest with `unsupported` because

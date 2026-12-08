@@ -1,6 +1,6 @@
 // Package batch runs one action on several build VMs, one VM at a time:
-// the key stick of a recipe can be in one VM only. Preflight comes first for
-// every VM, phase by phase, so every check comes before the first question
+// a USB stick that a recipe hands over can be in one VM only. Preflight comes
+// first for every VM, phase by phase, so every check comes before the first question
 // and every question before the first secret, and all of them before the
 // first VM changes.
 // A failed VM does not stop the batch; an interrupt does, after the VM that

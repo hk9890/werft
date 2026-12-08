@@ -700,6 +700,31 @@ func TestLeaseDesktopReadsTheRecipeGuestPassword(t *testing.T) {
 	}
 }
 
+// TestLeaseDesktopOfAFamilyWithoutConfig: an omarchy image that an older
+// werft sealed, with no [families.omarchy] in config.toml, fails --desktop
+// with exit 9 before it makes a volume or a domain.
+func TestLeaseDesktopOfAFamilyWithoutConfig(t *testing.T) {
+	lh := stockHost(t, 0)
+	catalog := filepath.Join(os.Getenv("XDG_STATE_HOME"), "werft", "images.toml")
+	old, err := os.ReadFile(catalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(catalog, []byte(strings.Replace(string(old), `family = "ubuntu"`, `family = "omarchy"`, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(lh.fake.Calls())
+	r := lh.run("--json", "lease", "ubuntu-26-04", "--desktop")
+	if r.code != 9 || !strings.Contains(r.stdout, "names no desktop session") {
+		t.Fatalf("lease --desktop = %+v, want exit 9 that names the desktop session", r)
+	}
+	if calls := lh.fake.Calls()[before:]; slices.ContainsFunc(calls, func(c string) bool {
+		return strings.HasPrefix(c, "CreateVolume") || strings.HasPrefix(c, "DefineDomain")
+	}) {
+		t.Errorf("a refused --desktop lease made a volume or a domain: %v", calls)
+	}
+}
+
 // TestStartWritesTheNewAddressOfALease: werft start of a stopped lease
 // brings its ssh_config to the address of the new boot.
 func TestStartWritesTheNewAddressOfALease(t *testing.T) {

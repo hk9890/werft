@@ -7,6 +7,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -43,6 +44,17 @@ type Shell interface {
 type ExitError struct{ Code int }
 
 func (e *ExitError) Error() string { return fmt.Sprintf("guest command exited with status %d", e.Code) }
+
+// Holds says whether the guest test that gave err held: nil holds, an
+// *ExitError does not, and any other error, such as a failed login, is
+// returned, because the test did not run.
+func Holds(err error) (bool, error) {
+	var exit *ExitError
+	if errors.As(err, &exit) {
+		return false, nil
+	}
+	return err == nil, err
+}
 
 // Quote makes s one word for a POSIX shell.
 func Quote(s string) string {

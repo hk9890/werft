@@ -18,7 +18,7 @@ prompt = "GPG passphrase"
 [[steps]]
 type = "sudo-grant"           # one of the steps below
 id = "sudo"                   # optional; the name undo uses, default the type
-family = "omarchy"            # optional; run only in this guest family: ubuntu or omarchy
+family = "ubuntu"             # optional; run only in this guest family (config.toml [families])
 ```
 
 ## Secrets
@@ -36,9 +36,9 @@ werft uses the first line of the item or entry.
 
 - Put the guest password in the keyring. Every process of your user can already reach the VMs it
   unlocks.
-- Give a secret that must never be stored, such as the passphrase of a GPG key on a key stick, only a
-  `prompt`. Never put it in the keyring, in `pass` or in a file: werft cannot tell it from another
-  secret. Such a recipe needs a person at the terminal.
+- Give a secret that must never be stored, such as a GPG passphrase, only a `prompt`. Never put it
+  in the keyring, in `pass` or in a file: werft cannot tell it from another secret. Such a recipe
+  needs a person at the terminal.
 
 ## Steps
 
@@ -49,12 +49,12 @@ werft uses the first line of the item or entry.
 | `viewer` | | Opens a viewer. It closes after a successful run and stays open after a failed one |
 | `wait-ssh` | | Waits until SSH answers |
 | `verify-guest-password` | | Checks the guest password with one `sudo` call |
-| `detect-guest` | | Detects the family, `ubuntu` or `omarchy`, and records the systemd version |
+| `detect-guest` | | Detects the [guest family](configuration.md#guest-families) with the `detect` probes of `config.toml`, none when no probe matches, and records the systemd version |
 | `hostname` | | Sets the guest hostname to the VM name |
 | `luks-mark` | | Records whether the root disk is encrypted |
-| `autologin` | | Turns GDM autologin on until the cleanup |
-| `upload` | `files` | Empties the guest directory, and copies the werft helpers and your files into it |
-| `wait-session` | | Waits for the desktop session |
+| `autologin` | | Turns GDM autologin on until the cleanup, in a family with `autologin = "gdm"`. Does nothing in a family that logs its user in by itself, and fails with `unsupported` in a guest of no family |
+| `upload` | `files` | Empties the guest directory, and copies the werft helpers of `unlock-keyring` and `pinentry` and your files into it |
+| `wait-session` | | Waits for the `session` process of the family. Fails with `unsupported` in a guest of no family or of a family without `session` |
 | `unlock-keyring` | | Unlocks the default keyring with the guest password; needs `upload` |
 | `sudo-grant` | | Grants passwordless sudo until the cleanup |
 | `usb-passthrough` | `label` (required) | Hands the USB stick with this mount label to the guest until the cleanup. Leave the stick mounted on the host, with no program using it. `provision --key <mount>` names another mount point |
@@ -74,7 +74,7 @@ for a successful run. `undo` names an earlier `viewer`, `autologin`, `sudo-grant
 
 Order rules that werft checks before any step runs:
 
-- `family` needs a `detect-guest` step before it.
+- `family`, `autologin` and `wait-session` need a `detect-guest` step before them.
 - A recipe has one `clone`.
 - `generalize` needs a `clone` step before it.
 - `undo` needs the step it names before it.

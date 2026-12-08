@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -13,6 +14,26 @@ import (
 
 	"github.com/hk9890/werft/internal/guest"
 )
+
+// TestHolds: only a guest command that ran says whether a test held; a
+// failed login says nothing and comes back as an error.
+func TestHolds(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		err     error
+		want    bool
+		wantErr bool
+	}{
+		{"held", nil, true, false},
+		{"did not hold", &guest.ExitError{Code: 1}, false, false},
+		{"login failed", errors.New("connection timed out"), false, true},
+	} {
+		got, err := guest.Holds(tt.err)
+		if got != tt.want || (err != nil) != tt.wantErr {
+			t.Errorf("%s: Holds = %v, %v", tt.name, got, err)
+		}
+	}
+}
 
 func TestQuoteSurvivesTheShell(t *testing.T) {
 	for _, s := range []string{"plain", "it's", `a "b" $c \d`, "", "x'y'z"} {
@@ -83,6 +104,27 @@ func TestWriteTar(t *testing.T) {
 	}
 }
 
+// TestWriteConfigKeepsAKeyPathWhole: ssh reads a key path with a space and
+// a % as one path; unquoted, it refuses the whole config.
+func TestWriteConfigKeepsAKeyPathWhole(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh")
+	}
+	path := filepath.Join(t.TempDir(), "ssh_config")
+	key := "/home/u/My Keys/id%1"
+	if err := guest.WriteConfig(path, "/state/id_ed25519", key); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("ssh", "-G", "-F", path, "u@h").CombinedOutput()
+	if err != nil {
+		t.Fatalf("ssh -G: %v\n%s", err, out)
+	}
+	// ssh -G prints the path in config form, with % doubled again.
+	if !strings.Contains(string(out), "identityfile /home/u/My Keys/id%%1\n") {
+		t.Errorf("ssh -G lacks the identityfile %s:\n%s", key, out)
+	}
+}
+
 func TestWriteConfig(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state", "ssh_config")
 	if err := guest.WriteConfig(path, "/state/id_ed25519", "/home/u/.ssh/id_ed25519"); err != nil {
@@ -91,8 +133,8 @@ func TestWriteConfig(t *testing.T) {
 	data, _ := os.ReadFile(path)
 	for _, want := range []string{
 		"Host vsock/*\n  ProxyCommand /usr/lib/systemd/systemd-ssh-proxy %h %p",
-		"Host *\n  IdentityFile /state/id_ed25519\n  IdentitiesOnly yes\n", "BatchMode yes", "UserKnownHostsFile /dev/null",
-		"Match !tagged werft-key-only\n  IdentityFile /home/u/.ssh/id_ed25519\n",
+		"Host *\n  IdentityFile \"/state/id_ed25519\"\n  IdentitiesOnly yes\n", "BatchMode yes", "UserKnownHostsFile /dev/null",
+		"Match !tagged werft-key-only\n  IdentityFile \"/home/u/.ssh/id_ed25519\"\n",
 	} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("config lacks %q:\n%s", want, data)

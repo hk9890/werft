@@ -11,8 +11,6 @@ import (
 	"strings"
 	"testing"
 
-	golibvirt "github.com/digitalocean/go-libvirt"
-	"github.com/digitalocean/go-libvirt/socket/dialers"
 	"libvirt.org/go/libvirtxml"
 
 	"github.com/hk9890/werft/internal/domxml"
@@ -146,98 +144,63 @@ func toRawNVRAM(t *testing.T, h virt.Hypervisor, g *livetest.Guest) string {
 	return raw
 }
 
-// TestMigrateLive puts a scratch domain into the layout vm leaves, without
-// root, and migrates it with werft migrate. A reset point of vm is a
-// qemu-img snapshot of the disk plus a copy of the raw NVRAM: libvirt takes
-// the qemu-img snapshot when the NVRAM is raw, and forgets it when only its
-// metadata is deleted.
+// TestMigrateLive moves the raw NVRAM of a scratch domain to qcow2 with
+// werft migrate. The domain keeps its disk and UEFI variables, and a reset
+// point taken after holds both.
 func TestMigrateLive(t *testing.T) {
 	isolate(t)
 	h := livetest.Connect(t)
 	g := livetest.NewGuest(t, h, "werft-test-rp-mig")
 	raw := toRawNVRAM(t, h, g)
-	exports := []string{g.Name + "-clean-install.qcow2", g.Name + "-clean-install_VARS.qcow2"}
-	leftovers := append([]string{g.Name + "_VARS.qcow2"}, exports...)
-	for _, label := range []string{"clean-install", "provision-base", "extra"} {
-		leftovers = append(leftovers, raw+"."+label+".bak")
-	}
-	livetest.DeleteVolumes(h, leftovers...)
-	t.Cleanup(func() { livetest.DeleteVolumes(h, leftovers...) })
-	l := golibvirtConn(t)
-
-	vmPoint := func(label string) {
-		t.Helper()
-		livetest.Must(t, h.CreateSnapshot(g.Name, label, ""), "qemu-img snapshot "+label)
-		dom, err := l.DomainLookupByName(g.Name)
-		livetest.Must(t, err, "look up "+g.Name)
-		s, err := l.DomainSnapshotLookupByName(dom, label, 0)
-		livetest.Must(t, err, "look up snapshot "+label)
-		livetest.Must(t, l.DomainSnapshotDelete(s, golibvirt.DomainSnapshotDeleteMetadataOnly), "forget snapshot "+label)
-		_, err = h.CreateVolumeFrom(livetest.Pool, fmt.Sprintf("<volume><name>%s.%s.bak</name><capacity>0</capacity><target><format type='raw'/></target></volume>", raw, label), livetest.Pool, raw)
-		livetest.Must(t, err, "copy NVRAM for "+label)
-	}
-	for i, label := range []string{"clean-install", "provision-base", "extra"} {
-		g.Boot()
-		mark(g, label, i == 2)
-		g.Poweroff()
-		vmPoint(label)
-	}
+	qcow2 := g.Name + "_VARS.qcow2"
+	livetest.DeleteVolumes(h, qcow2)
+	t.Cleanup(func() { livetest.DeleteVolumes(h, qcow2) })
 	g.Boot()
 	mark(g, "now", true)
 	g.Poweroff()
-	if names, err := h.Snapshots(g.Name); err != nil || len(names) != 0 {
-		t.Fatalf("the layout of vm has libvirt snapshots %q, %v", names, err)
-	}
 
 	werftJSON(t, 5, "migrate", g.Name)
 	doc := werftJSON(t, 0, "migrate", "--yes", g.Name)
-	want := map[string]any{"domain": g.Name, "kept": "provision-base", "export_pool": livetest.Pool,
-		"exported": []any{exports[0], exports[1]}, "deleted": []any{"extra"}}
-	if !reflect.DeepEqual(doc, want) {
+	if want := map[string]any{"domain": g.Name, "nvram": qcow2}; !reflect.DeepEqual(doc, want) {
 		t.Errorf("migrate = %v, want %v", doc, want)
 	}
-
-	if names, err := h.Snapshots(g.Name); err != nil || !slices.Equal(names, []string{"provision-base"}) {
-		t.Errorf("snapshots after migrate = %q, %v", names, err)
+	if names, err := h.Snapshots(g.Name); err != nil || len(names) != 0 {
+		t.Errorf("snapshots after migrate = %q, %v; want none", names, err)
 	}
 	text, err := h.DomainXML(g.Name, true)
 	livetest.Must(t, err, "domain XML")
 	d, err := domxml.Parse(text)
 	livetest.Must(t, err, "parse domain XML")
 	nv, _ := domxml.NVRAMOf(d)
-	if l, _ := domxml.LoaderOf(d); nv.Format != "qcow2" || nv.Path != livetest.PoolPath+"/"+g.Name+"_VARS.qcow2" || l.Path == "" {
+	if l, _ := domxml.LoaderOf(d); nv.Format != "qcow2" || nv.Path != livetest.PoolPath+"/"+qcow2 || l.Path == "" {
 		t.Errorf("after migrate NVRAM = %+v, loader = %+v", nv, l)
 	}
 	livetest.Must(t, h.RefreshPool(livetest.Pool), "refresh pool")
 	names, err := h.Volumes(livetest.Pool)
 	livetest.Must(t, err, "list pool")
-	for _, gone := range []string{raw, raw + ".clean-install.bak", raw + ".provision-base.bak", raw + ".extra.bak"} {
-		if slices.Contains(names, gone) {
-			t.Errorf("%s is left after migrate", gone)
-		}
+	if slices.Contains(names, raw) {
+		t.Errorf("%s is left after migrate", raw)
 	}
-	for _, e := range exports {
-		if !slices.Contains(names, e) {
-			t.Fatalf("export %s is missing", e)
-		}
-	}
-	exported := guestOn(t, h, g.Name+"-ci", exports[0], exports[1])
-	exported.Boot()
-	if got := guestState(exported); got != "clean-install\nnovar" {
-		t.Errorf("state of the export = %q, want disk and NVRAM of clean-install", got)
-	}
-	exported.Poweroff()
 
 	g.Boot()
-	if got := guestState(g); got != "provision-base\nnovar" {
-		t.Errorf("state after migrate = %q, want disk and NVRAM of provision-base", got)
+	if got := guestState(g); got != "now\nvar" {
+		t.Errorf("state after migrate = %q, want the disk and NVRAM of before", got)
 	}
-	mark(g, "later", true)
 	g.Poweroff()
-	werftJSON(t, 0, "reset", "--yes", g.Name, "provision-base")
+	werftJSON(t, 0, "snapshot", g.Name, "base")
 	g.Boot()
-	if got := guestState(g); got != "provision-base\nnovar" {
-		t.Errorf("state after a reset to the migrated point = %q", got)
+	mark(g, "later", false)
+	g.Poweroff()
+	// Control: without a reset both changes survive a boot.
+	g.Boot()
+	if got := guestState(g); got != "later\nnovar" {
+		t.Fatalf("state before the reset = %q", got)
+	}
+	g.Poweroff()
+	werftJSON(t, 0, "reset", "--yes", g.Name, "base")
+	g.Boot()
+	if got := guestState(g); got != "now\nvar" {
+		t.Errorf("state after a reset = %q, want disk and NVRAM of the reset point", got)
 	}
 	g.Poweroff()
 	werftJSON(t, 4, "migrate", "--yes", g.Name)
@@ -261,20 +224,6 @@ func guestOn(t *testing.T, h virt.Hypervisor, name, disk, vars string) *livetest
 	return g
 }
 
-// golibvirtConn is a raw go-libvirt connection, for the metadata-only
-// snapshot delete that builds the layout of vm; werft itself never needs it.
-func golibvirtConn(t *testing.T) *golibvirt.Libvirt {
-	t.Helper()
-	socket := "/var/run/libvirt/libvirt-sock"
-	if _, err := os.Stat(socket); err != nil {
-		socket = "/var/run/libvirt/virtqemud-sock"
-	}
-	l := golibvirt.NewWithDialer(dialers.NewLocal(dialers.WithSocket(socket)))
-	livetest.Must(t, l.ConnectToURI(golibvirt.QEMUSystem), "connect to libvirt")
-	t.Cleanup(func() { _ = l.Disconnect() })
-	return l
-}
-
 const (
 	msCode = "/usr/share/OVMF/OVMF_CODE_4M.ms.fd"
 	msVars = "/usr/share/OVMF/OVMF_VARS_4M.ms.fd"
@@ -286,7 +235,7 @@ const (
 // TestSecureBootMigrateLive gives a scratch domain the shape of the build
 // VMs virt-manager installs: firmware autoselection with Secure Boot and
 // enrolled keys, the MS loader, a raw NVRAM from the MS vars template, SMM,
-// and an empty SATA cdrom. It has no reset points of vm, as after a fresh
+// and an empty SATA cdrom. It has no reset points, as after a fresh
 // install. werft migrate converts its NVRAM, and a werft reset point then
 // restores disk and NVRAM with Secure Boot still on.
 func TestSecureBootMigrateLive(t *testing.T) {
@@ -313,7 +262,7 @@ func TestSecureBootMigrateLive(t *testing.T) {
 		t.Fatalf("after migrate NVRAM = %+v, loader = %+v", nv, d.OS.Loader)
 	}
 	if names, err := h.Snapshots(g.Name); err != nil || len(names) != 0 {
-		t.Errorf("a domain without reset points of vm got %q, %v", names, err)
+		t.Errorf("a domain without reset points got %q, %v", names, err)
 	}
 
 	werftJSON(t, 0, "snapshot", g.Name, "base")

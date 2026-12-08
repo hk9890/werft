@@ -74,7 +74,13 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   `internal/repocheck` fails on a home or mount path, a `user`, `username` or `User` value, or a
   GitHub repository outside its allowlists.
 - **Guest assets**: put the file in `internal/guest/assets/`, add a `//go:embed` variable in
-  `assets.go`, and add it to `Helpers()` when the `upload` step must copy it.
+  `assets.go`, and add it to `Helpers()` only when a built-in step or command runs it. A script
+  that a recipe sources belongs to the recipe owner, who names it in `upload` `files`.
+- **Guest families**: put behavior that differs per kind of guest, such as a detect probe, a
+  session process or a login manager, in a field of `config.Family`
+  (`internal/config/config.go`), with the value of the built-in family in `builtinFamilies`.
+  Code reads the field from `Families` of `pipeline.Run`, `lease.Env` or `image.Env`, and never
+  compares a family name.
 
 ## Add a command
 

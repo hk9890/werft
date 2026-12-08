@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
@@ -41,8 +42,7 @@ const (
 )
 
 // world is a build VM on the fake hypervisor with a fake guest, host,
-// terminal and pass. Every action that matters lands in one log, in order,
-// as in vm_test.sh.
+// terminal and pass. Every action that matters lands in one log, in order.
 type world struct {
 	t     *testing.T
 	fake  *virttest.Fake
@@ -109,7 +109,7 @@ func newWorld(t *testing.T) *world {
 	must(t, os.WriteFile(w.key+".pub", []byte(werftPubKey+"\n"), 0o644))
 	must(t, os.WriteFile(w.userKey+".pub", []byte(userPubKey+"\n"), 0o644))
 	w.h = &recorder{Fake: w.fake, w: w}
-	w.shell = &shell{w: w, systemd: 259, fail: map[string]bool{}, drop: map[string]bool{}}
+	w.shell = &shell{w: w, osID: "ubuntu", systemd: 259, fail: map[string]bool{}, drop: map[string]bool{}}
 	w.host = &host{w: w, display: true}
 	w.term = &terminal{w: w, tty: true, answer: true, secrets: map[string]string{
 		"GPG passphrase for the key on KEYSTICK":            passphrase,
@@ -152,7 +152,7 @@ func (w *world) defineClone() {
 // prepare sets, and a console that shows the disk prompt. Each start locks
 // the disk until Enter at the console.
 func (w *world) omarchy() {
-	w.shell.omarchy, w.shell.luks, w.shell.locks = true, true, true
+	w.shell.omarchy, w.shell.osID, w.shell.luks, w.shell.locks = true, "arch", true, true
 	must(w.t, w.fake.SetDomainDescription(vm, "my notes\n"+domxml.LUKSMarker))
 	must(w.t, w.fake.DeleteSnapshot(vm, resetpoint.ProvisionBase))
 	must(w.t, w.fake.CreateSnapshot(vm, resetpoint.ProvisionBase, ""))
@@ -184,7 +184,16 @@ func (w *world) newRun(yes bool) *pipeline.Run {
 		SSHConfig: "/state/ssh_config", SSHKey: w.key, UserKey: w.userKey, LogPath: "/state/logs/p.log",
 		PasswordSpec: secret.Spec{Pass: "werft/guest-password", Prompt: "Password of tester in the VM testvm, for its sudo"},
 		Addr:         guest.Addr{User: "tester"},
+		Families:     families(),
 	}).Init()
+}
+
+// families are the built-in family and the omarchy table of the owner's
+// config.toml.
+func families() config.Families {
+	f := config.Default().Families
+	f["omarchy"] = config.Family{Detect: "[ -d /usr/share/omarchy ]", Session: "Hyprland"}
+	return f
 }
 
 // recorder logs the hypervisor calls that change something, and gives every
@@ -297,7 +306,9 @@ func (h *recorder) DHCPLeases(network, mac string) ([]virt.DHCPLease, error) {
 type shell struct {
 	w       *world
 	omarchy bool
-	luks    bool
+	// osID is the value of ID in /etc/os-release.
+	osID string
+	luks bool
 	// locks locks the disk at each start; locked holds the guest in its
 	// initramfs, with no sshd, until Enter at the console opens the disk.
 	locks, locked bool
@@ -360,6 +371,8 @@ func (s *shell) Run(ctx context.Context, addr guest.Addr, cmd string, stdin io.R
 	switch {
 	case strings.Contains(cmd, "/usr/share/omarchy ]"):
 		return exit(s.omarchy)
+	case strings.Contains(cmd, "/etc/os-release"):
+		return exit(strings.Contains(cmd, "'ID="+s.osID+"'"))
 	case strings.Contains(cmd, "grep -qx crypt"):
 		return exit(s.luks)
 	case strings.HasPrefix(cmd, "systemctl --version"):
@@ -565,7 +578,7 @@ func (w *world) count(pattern string) int {
 // setup repo with generic values.
 func setupRecipe(t *testing.T) *recipe.Recipe {
 	t.Helper()
-	rec, err := recipe.Load(filepath.Join("testdata", "setup", "recipe.toml"))
+	rec, err := recipe.Load(filepath.Join("testdata", "setup", "recipe.toml"), families().Names())
 	must(t, err)
 	return rec
 }

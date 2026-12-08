@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/hostdev"
 	"github.com/hk9890/werft/internal/livetest"
@@ -73,7 +74,7 @@ echo "PASS  live"
 // TestProvisionLive runs a provision recipe on a scratch domain made from the
 // cloud image: reset, boot, wait-ssh over vsock, upload, run, checks,
 // poweroff, clone, generalize and snapshot. The desktop and hardware steps
-// need a desktop guest and a key stick, so they are left out.
+// need a desktop guest and a USB stick, so they are left out.
 func TestProvisionLive(t *testing.T) {
 	h := livetest.Connect(t)
 	g := livetest.NewGuest(t, h, "werft-test-pp-prov")
@@ -96,17 +97,17 @@ func TestProvisionLive(t *testing.T) {
 	livetest.Must(t, os.MkdirAll(filepath.Join(dir, "checks"), 0o755), "make checks")
 	livetest.Must(t, os.WriteFile(filepath.Join(dir, "checks", "run.sh"), []byte(liveChecks), 0o755), "write run.sh")
 	livetest.Must(t, os.WriteFile(filepath.Join(dir, "recipe.toml"), []byte(liveRecipe), 0o644), "write recipe")
-	rec, err := recipe.Load(filepath.Join(dir, "recipe.toml"))
+	rec, err := recipe.Load(filepath.Join(dir, "recipe.toml"), config.Default().Families.Names())
 	livetest.Must(t, err, "load recipe")
 
-	config := filepath.Join(dir, "ssh_config")
-	livetest.Must(t, guest.WriteConfig(config, g.Key.Private), "write ssh_config")
+	sshConfig := filepath.Join(dir, "ssh_config")
+	livetest.Must(t, guest.WriteConfig(sshConfig, g.Key.Private), "write ssh_config")
 	var out bytes.Buffer
 	r := (&pipeline.Run{
-		H: h, Shell: guest.OpenSSH{Config: config}, Host: noHost{}, Prompter: noPrompter{},
+		H: h, Shell: guest.OpenSSH{Config: sshConfig}, Host: noHost{}, Prompter: noPrompter{},
 		Out: io.MultiWriter(&out, testWriter{t}), Yes: true,
 		BuildVM: g.Name, Domain: g.Name, User: "root", GuestDir: "/tmp/werft-provision",
-		SSHConfig: config, Addr: guest.Addr{User: "root"},
+		SSHConfig: sshConfig, Addr: guest.Addr{User: "root"},
 	}).Init()
 	if err := pipeline.Execute(r, steps.FromRecipe(rec)); err != nil {
 		t.Fatalf("provision: %v\nconsole:\n%s", err, livetest.ConsoleTail(h, g.ConsoleVolume()))
@@ -149,7 +150,7 @@ func TestProvisionLive(t *testing.T) {
 	// of the old one, which the pool must not hold any more.
 	again := (&pipeline.Run{
 		H: h, Shell: r.Shell, Host: noHost{}, Prompter: noPrompter{}, Out: testWriter{t}, Yes: true,
-		BuildVM: g.Name, Domain: g.Name, User: "root", SSHConfig: config,
+		BuildVM: g.Name, Domain: g.Name, User: "root", SSHConfig: sshConfig,
 	}).Init()
 	if err := pipeline.Execute(again, []pipeline.Entry{{Name: "clone", Step: steps.Clone{}}}); err != nil {
 		t.Fatalf("replace %s: %v", clone, err)

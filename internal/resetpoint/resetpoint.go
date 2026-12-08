@@ -3,21 +3,14 @@
 package resetpoint
 
 import (
-	"errors"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
-
-	"libvirt.org/go/libvirtxml"
 
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/virt"
 )
 
-// Labels and names that carry over from vm.
+// Reset point labels and names werft uses.
 const (
 	CleanInstall  = "clean-install"
 	ProvisionBase = "provision-base"
@@ -31,20 +24,9 @@ var MinLibvirt = virt.Version{Major: 11, Minor: 4}
 
 // Guard refuses a domain whose reset point would miss a half: a UEFI NVRAM
 // that is not qcow2, a disk that is not qcow2, or a libvirt that leaves the
-// NVRAM out. It also refuses a migrated domain that vm took a reset point
-// of since: the disk holds a qemu-img snapshot libvirt does not know.
+// NVRAM out. A copy of domain, such as its clone, has the same formats, so
+// Guard of domain also guards a copy that is not made yet.
 func Guard(h virt.Hypervisor, domain string) error {
-	return guard(h, domain, true)
-}
-
-// GuardCopy is Guard for a copy of domain that is not made yet, such as its
-// clone: the copy has the disk and NVRAM formats of domain, and none of the
-// vm reset points of domain, because a copy holds no internal snapshots.
-func GuardCopy(h virt.Hypervisor, domain string) error {
-	return guard(h, domain, false)
-}
-
-func guard(h virt.Hypervisor, domain string, legacy bool) error {
 	v, err := h.LibVersion()
 	if err != nil {
 		return err
@@ -71,90 +53,7 @@ func guard(h virt.Hypervisor, domain string, legacy bool) error {
 	if domxml.UEFI(d) && (!ok || nv.Format != "qcow2") {
 		return failure.New(failure.Unsupported, "%s keeps its UEFI variables in raw format, which a reset point leaves out; run werft migrate %s", domain, domain)
 	}
-	if ok && legacy {
-		labels, err := LegacyOf(d)
-		if err != nil {
-			return err
-		}
-		if len(labels) > 0 {
-			return failure.New(failure.Unsupported, "vm took the reset points %s of %s after its migration; vm must not snapshot a migrated domain. Delete each with sudo qemu-img snapshot -d <label> <disk> and sudo rm %s.<label>.bak, then retake it with werft snapshot", strings.Join(labels, ", "), domain, nv.Path)
-		}
-	}
 	return nil
-}
-
-// Legacy is the labels of the reset points vm kept for domain: a copy of
-// the NVRAM named <nvram>.<label>.bak next to it. It lists the directory, as
-// vm did, and not the storage pool: libvirt refreshes a pool only on request,
-// and vm wrote the copies outside the pool API. The nvram directory of
-// libvirt is world-readable, so no root is needed. A domain without NVRAM,
-// or with an NVRAM in a directory werft cannot list, has none.
-func Legacy(h virt.Hypervisor, domain string) ([]string, error) {
-	text, err := h.DomainXML(domain, true)
-	if err != nil {
-		return nil, err
-	}
-	d, err := domxml.Parse(text)
-	if err != nil {
-		return nil, err
-	}
-	return LegacyOf(d)
-}
-
-// LegacyOf is Legacy of the parsed inactive domain XML d.
-func LegacyOf(d *libvirtxml.Domain) ([]string, error) {
-	nv, ok := domxml.NVRAMOf(d)
-	if !ok || nv.Path == "" {
-		return nil, nil
-	}
-	names, err := listDir(filepath.Dir(nv.Path))
-	if err != nil {
-		return nil, err
-	}
-	return backupLabels(filepath.Base(nv.Path), names), nil
-}
-
-// listDir is the file names in dir; none when werft cannot list it.
-func listDir(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, failure.Wrap(failure.Failed, err, "list %s", dir)
-	}
-	names := make([]string, len(entries))
-	for i, e := range entries {
-		names[i] = e.Name()
-	}
-	return names, nil
-}
-
-// Backups is the NVRAM copies of vm among the file names: <nvram>.<label>.bak.
-func Backups(nvram string, names []string) []string {
-	var out []string
-	for _, name := range names {
-		if _, ok := backupLabel(nvram, name); ok {
-			out = append(out, name)
-		}
-	}
-	return out
-}
-
-func backupLabels(nvram string, names []string) []string {
-	var labels []string
-	for _, name := range names {
-		if label, ok := backupLabel(nvram, name); ok {
-			labels = append(labels, label)
-		}
-	}
-	return labels
-}
-
-func backupLabel(nvram, name string) (string, bool) {
-	rest, ok := strings.CutPrefix(name, nvram+".")
-	label, ok2 := strings.CutSuffix(rest, ".bak")
-	return label, ok && ok2 && label != ""
 }
 
 func Has(h virt.Hypervisor, domain, label string) (bool, error) {

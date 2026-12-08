@@ -5,11 +5,15 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
+
+	"github.com/hk9890/werft/internal/failure"
 )
 
 type Config struct {
@@ -23,6 +27,64 @@ type Config struct {
 	Recipe string `toml:"recipe"`
 	// Recipes maps a build VM to its provision recipe.
 	Recipes map[string]string `toml:"recipes"`
+	// UserKey is the user's own private key; prepare installs its public
+	// half in build VMs. Empty means none.
+	UserKey string `toml:"user_key"`
+	// Families are the guest families that detect-guest and seal tell
+	// apart: the built-in ubuntu and each [families.<name>] table.
+	Families Families `toml:"families"`
+}
+
+// Family is a kind of guest that werft knows by a probe. It says how the
+// guest logs its user in to the desktop, and which process shows that the
+// desktop session is up.
+type Family struct {
+	// Detect is a shell test that werft runs in the guest; exit status 0
+	// means the guest is of this family.
+	Detect string `toml:"detect"`
+	// Session is the process of the user's desktop session. Empty means the
+	// family has no desktop that werft knows.
+	Session string `toml:"session"`
+	// Autologin is "gdm" when werft turns on automatic login in
+	// /etc/gdm3/custom.conf, and empty when the guest logs its user in by
+	// itself.
+	Autologin string `toml:"autologin"`
+}
+
+// Families maps a family name to its family.
+type Families map[string]Family
+
+// builtinFamilies returns a new map on each call, because the TOML decoder
+// writes the [families] tables of config.toml into it.
+func builtinFamilies() Families {
+	return Families{"ubuntu": {Detect: "grep -qx 'ID=ubuntu' /etc/os-release", Session: "gnome-shell", Autologin: "gdm"}}
+}
+
+// Names are the family names, sorted.
+func (f Families) Names() []string { return slices.Sorted(maps.Keys(f)) }
+
+// Detect runs the detect probe of every family and gives the one family
+// that matches, or "" when none does. Two matches are a usage error, so the
+// result does not depend on the order of the probes. An error of probe, such
+// as a failed login, stops the detection: it says nothing about the family.
+func (f Families) Detect(probe func(cmd string) (bool, error)) (string, error) {
+	var matched []string
+	for _, name := range f.Names() {
+		ok, err := probe(f[name].Detect)
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			matched = append(matched, name)
+		}
+	}
+	switch len(matched) {
+	case 0:
+		return "", nil
+	case 1:
+		return matched[0], nil
+	}
+	return "", failure.New(failure.Usage, "the guest matches the families %s; make their detect probes in config.toml exclusive", strings.Join(matched, " and "))
 }
 
 // RecipeFor is the recipe path of build VM vm, empty when there is none.
@@ -36,7 +98,9 @@ func (c Config) RecipeFor(vm string) string {
 // PoolPath is the directory werft gives the pool when it creates it.
 func (c Config) PoolPath() string { return filepath.Join("/var/lib/libvirt/images", c.Pool) }
 
-func Default() Config { return Config{Pool: "werft", MemoryBudgetMiB: 4096} }
+func Default() Config {
+	return Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "~/.ssh/id_ed25519", Families: builtinFamilies()}
+}
 
 // Path is $XDG_CONFIG_HOME/werft/config.toml, else ~/.config/werft/config.toml.
 func Path() (string, error) {
@@ -57,7 +121,7 @@ func Load(path string) (Config, error) {
 	c := Default()
 	md, err := toml.DecodeFile(path, &c)
 	if errors.Is(err, os.ErrNotExist) {
-		return Default(), nil
+		return resolvePaths(filepath.Dir(path), Default()), nil
 	}
 	if err != nil {
 		return Config{}, fmt.Errorf("read %s: %w", path, err)
@@ -72,11 +136,32 @@ func Load(path string) (Config, error) {
 	if c.Pool == "" {
 		return Config{}, fmt.Errorf("read %s: pool is empty", path)
 	}
-	c.Recipe = resolve(filepath.Dir(path), c.Recipe)
-	for vm, p := range c.Recipes {
-		c.Recipes[vm] = resolve(filepath.Dir(path), p)
+	for _, name := range c.Families.Names() {
+		f := c.Families[name]
+		if name == "" {
+			return Config{}, fmt.Errorf("read %s: a family has an empty name", path)
+		}
+		if f.Detect == "" {
+			return Config{}, fmt.Errorf("read %s: families.%s: detect is empty", path, name)
+		}
+		if f.Autologin != "" && f.Autologin != "gdm" {
+			return Config{}, fmt.Errorf(`read %s: families.%s: autologin is %q; set "gdm" or leave it out`, path, name, f.Autologin)
+		}
 	}
-	return c, nil
+	if strings.Contains(c.UserKey, `"`) {
+		return Config{}, fmt.Errorf("read %s: user_key %q has a double quote, which an ssh_config cannot hold", path, c.UserKey)
+	}
+	return resolvePaths(filepath.Dir(path), c), nil
+}
+
+// resolvePaths resolves the path keys of c as resolve does.
+func resolvePaths(dir string, c Config) Config {
+	c.Recipe = resolve(dir, c.Recipe)
+	for vm, p := range c.Recipes {
+		c.Recipes[vm] = resolve(dir, p)
+	}
+	c.UserKey = resolve(dir, c.UserKey)
+	return c
 }
 
 // resolve expands a leading ~/ and makes a relative path relative to dir.

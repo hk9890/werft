@@ -47,7 +47,7 @@ The host is the user's workstation. Its build VMs are every domain not named `we
   `!` mode of Claude Code has none.
 - Give the user the full `provision` command for their own terminal. Put the flags before the
   name.
-- Tell the user to mount the key stick before they run it.
+- Tell the user to mount the stick that the recipe's usb-passthrough step names before they run it.
 
 ## Get a scratch domain
 
@@ -65,7 +65,7 @@ set `WERFT_TEST_KEEP=1`; [TESTING.md](TESTING.md), "Debug a failing live test", 
 
 ## Isolate config and state
 
-`migrate` writes its exports into the pool that `config.toml` names (default `werft`). Point a
+`seal` writes its stock images into the pool that `config.toml` names (default `werft`). Point a
 scratch run at the `werft-test` pool and a throwaway state directory:
 
 ```sh

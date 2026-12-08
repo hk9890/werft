@@ -29,16 +29,14 @@ type = "detect-guest"
 [[steps]]
 type = "sudo-grant"
 
-# Copies the helpers of werft into the guest directory, where run starts.
-[[steps]]
-type = "upload"
-
 # A fresh Ubuntu runs apt-daily right after boot, and its timers can start it
-# again later: wait for it once, then let apt-get wait on the lock.
+# again later. Wait until no apt-daily job runs and no process holds an apt or
+# dpkg lock: apt-get update fails at once on a held lock. Then let apt-get
+# install wait on the dpkg lock.
 [[steps]]
 type = "run"
 family = "ubuntu"
-command = "bash -c '. ./wait-for-package-manager.sh && wait_for_package_manager' && sudo apt-get -o DPkg::Lock::Timeout=600 update && sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y git curl"
+command = "timeout 1800 sh -c 'while systemctl list-jobs | grep -q apt-daily || sudo fuser /var/lib/dpkg/lock-frontend /var/lib/dpkg/lock /var/lib/apt/lists/lock /var/cache/apt/archives/lock >/dev/null 2>&1; do sleep 10; done' || { echo 'apt is still busy after 30 min; see systemctl list-jobs' >&2; exit 1; }; sudo apt-get update && sudo DEBIAN_FRONTEND=noninteractive apt-get -o DPkg::Lock::Timeout=600 install -y git curl"
 
 [[steps]]
 type = "undo"

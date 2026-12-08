@@ -11,14 +11,50 @@ werft does not know is an error.
 pool = "werft"                   # storage pool of stock images and leases
 memory_budget_mib = 4096         # host memory that leases leave free
 recipe = "~/recipes/base.toml"   # the recipe of every build VM that [recipes] does not name
+user_key = "~/.ssh/id_ed25519"   # your own key that prepare puts in build VMs; "" for none
 
 [recipes]
 ubuntu-26-04 = "ubuntu.toml"     # the recipe of one build VM
+
+[families.omarchy]               # a guest family besides the built-in ubuntu
+detect = "[ -d /usr/share/omarchy ]"
+session = "Hyprland"
 ```
 
-The values of `pool` and `memory_budget_mib` above are the defaults; `recipe` has none. A relative
-path is relative to the directory of `config.toml`. werft creates the pool in
+The values of `pool`, `memory_budget_mib` and `user_key` above are the defaults; `recipe` has none.
+A relative path is relative to the directory of `config.toml`. werft creates the pool in
 `/var/lib/libvirt/images/<pool>/` when it first needs it.
+
+`user_key` is the private half of your own SSH key. `prepare` adds its `.pub` file to
+`~/.ssh/authorized_keys` in the build VM, so `ssh <vm>` works without werft. When the `.pub` file
+does not exist, `prepare` adds only the werft key. `prepare` does not remove a key that it added
+before: when you change `user_key`, remove the old key from the VM yourself.
+
+## Guest families
+
+A guest family tells werft how to log the user in to the desktop of a guest. `detect-guest` and
+`seal` find the family of a guest, and the `family` key of a recipe step names one. werft has one
+built-in family. It is the same as this table:
+
+```toml
+[families.ubuntu]
+detect = "grep -qx 'ID=ubuntu' /etc/os-release"   # shell test in the guest; exit 0 = this family
+session = "gnome-shell"                            # process of the user's desktop session; "" = no desktop
+autologin = "gdm"                                  # "gdm" or "": the guest logs its user in by itself
+```
+
+- `detect` is required. werft runs it in the guest: as the guest user in `detect-guest`, and as
+  root in `seal`. Write a probe that gives the same result for both, so no `~`, `$HOME` or user
+  `PATH`.
+- `session` is the process that shows that the user's desktop session runs. Without it,
+  `wait-session` and `lease --desktop` fail with `unsupported`.
+- `autologin = "gdm"` makes the `autologin` step turn on GDM automatic login. Without it, the guest logs its user in by itself, and `autologin` does
+  nothing.
+- A `[families.<name>]` table adds a family. A table with the name `ubuntu` replaces the built-in
+  family.
+- A guest that matches no `detect` probe has no family: the steps with a `family` key skip, and
+  `autologin`, `wait-session` and `lease --desktop` fail with `unsupported`.
+- A guest that matches two probes is an error. Make the probes exclusive.
 
 ## Passwords
 

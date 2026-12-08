@@ -43,9 +43,13 @@ func (c *cli) cmdProvision(args []string) error {
 	if *key != "" && len(names) > 1 {
 		return failure.New(failure.Usage, "--key takes one build VM: after the first VM the stick comes back at its default mount point")
 	}
+	cfg, err := loadConfig()
+	if err != nil {
+		return err
+	}
 	recipes := make([]*recipe.Recipe, len(names))
 	for i, name := range names {
-		if recipes[i], err = provisionRecipe(name, *recipePath); err != nil {
+		if recipes[i], err = provisionRecipe(cfg, name, *recipePath); err != nil {
 			return err
 		}
 	}
@@ -78,7 +82,7 @@ func (c *cli) cmdProvision(args []string) error {
 // asks the questions of every VM, then reads the secrets of every VM. Each
 // secret is read once for the whole batch and kept in memory; a secret typed
 // at the terminal is typed twice. Each run checks again before it starts,
-// so it finds the key stick that the run before gave back; without --yes it
+// so it finds the USB stick that the run before gave back; without --yes it
 // accepts only the questions that the preflight confirmed.
 func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool) error {
 	dir, err := state.Root()
@@ -202,17 +206,13 @@ func (c *cli) writeBatchSummary(results []provisioned, outcomes []batch.Result, 
 
 // provisionRecipe loads the recipe of build VM name: path, else the one
 // config.toml names.
-func provisionRecipe(name, path string) (*recipe.Recipe, error) {
+func provisionRecipe(cfg config.Config, name, path string) (*recipe.Recipe, error) {
 	if path == "" {
-		var err error
-		if path, err = configuredRecipe(name); err != nil {
-			return nil, err
-		}
-		if path == "" {
+		if path = cfg.RecipeFor(name); path == "" {
 			return nil, failure.New(failure.Usage, "no recipe for %s: pass --recipe, or set recipe in %s", name, configPathHint())
 		}
 	}
-	return recipe.Load(path)
+	return recipe.Load(path, cfg.Families.Names())
 }
 
 // provisioned is the result of the provision of one build VM.

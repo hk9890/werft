@@ -38,9 +38,6 @@ type Step struct {
 	Undo    string
 }
 
-// Families are the guest families detect-guest tells apart.
-var Families = []string{"ubuntu", "omarchy"}
-
 // params are the keys each step type takes besides type, id and family;
 // a key in required must be set.
 var params = map[string]struct{ allowed, required []string }{
@@ -78,8 +75,9 @@ type file struct {
 	Steps         []map[string]any       `toml:"steps"`
 }
 
-// Load reads and validates the recipe at path.
-func Load(path string) (*Recipe, error) {
+// Load reads and validates the recipe at path. families are the names of
+// the guest families that a step may name (config.Families.Names).
+func Load(path string, families []string) (*Recipe, error) {
 	abs, err := filepath.Abs(ExpandHome(path))
 	if err != nil {
 		return nil, failure.Wrap(failure.Usage, err, "recipe %s", path)
@@ -96,7 +94,7 @@ func Load(path string) (*Recipe, error) {
 	if r.Secrets == nil {
 		r.Secrets = map[string]secret.Spec{}
 	}
-	if err := r.parse(f, md); err != nil {
+	if err := r.parse(f, md, families); err != nil {
 		return nil, failure.Wrap(failure.Usage, err, "recipe %s", abs)
 	}
 	return r, nil
@@ -122,7 +120,7 @@ func GuestPassword(path string) (secret.Spec, error) {
 	return *f.GuestPassword, nil
 }
 
-func (r *Recipe) parse(f file, md toml.MetaData) error {
+func (r *Recipe) parse(f file, md toml.MetaData, families []string) error {
 	var unknown []string
 	for _, k := range md.Undecoded() {
 		if len(k) > 0 && k[0] != "steps" {
@@ -144,7 +142,7 @@ func (r *Recipe) parse(f file, md toml.MetaData) error {
 		return fmt.Errorf("no steps")
 	}
 	for i, raw := range f.Steps {
-		s, err := r.step(raw)
+		s, err := r.step(raw, families)
 		if err != nil {
 			return fmt.Errorf("step %d: %w", i+1, err)
 		}
@@ -153,7 +151,7 @@ func (r *Recipe) parse(f file, md toml.MetaData) error {
 	return r.validateOrder()
 }
 
-func (r *Recipe) step(raw map[string]any) (Step, error) {
+func (r *Recipe) step(raw map[string]any, families []string) (Step, error) {
 	var s Step
 	var err error
 	str := func(key string) string {
@@ -206,8 +204,8 @@ func (r *Recipe) step(raw map[string]any) (Step, error) {
 			s.Files = append(s.Files, r.resolve(name))
 		}
 	}
-	if s.Family != "" && !slices.Contains(Families, s.Family) {
-		return s, fmt.Errorf("unknown family %q; known: %s", s.Family, strings.Join(Families, ", "))
+	if s.Family != "" && !slices.Contains(families, s.Family) {
+		return s, fmt.Errorf("unknown family %q; known: %s; families come from [families] in config.toml", s.Family, strings.Join(families, ", "))
 	}
 	if _, ok := r.Secrets[s.Secret]; s.Secret != "" && !ok {
 		return s, fmt.Errorf("unknown secret %q; declare it under [secrets.%s]", s.Secret, s.Secret)
@@ -228,9 +226,10 @@ func (r *Recipe) step(raw map[string]any) (Step, error) {
 	return s, nil
 }
 
-// validateOrder checks what depends on an earlier step: a family needs
-// detect-guest before it, generalize a clone, and undo an earlier step with
-// a cleanup. A second clone would copy the clone onto itself.
+// validateOrder checks what depends on an earlier step: a family, autologin
+// and wait-session need detect-guest before them, generalize a clone, and
+// undo an earlier step with a cleanup. A second clone would copy the clone
+// onto itself.
 func (r *Recipe) validateOrder() error {
 	detected, cloned := false, false
 	ids := map[string]bool{}
@@ -243,6 +242,9 @@ func (r *Recipe) validateOrder() error {
 		}
 		if s.Family != "" && !detected {
 			return fmt.Errorf("step %d (%s): family %s needs a detect-guest step before it", i+1, s.Type, s.Family)
+		}
+		if (s.Type == "autologin" || s.Type == "wait-session") && !detected {
+			return fmt.Errorf("step %d: %s needs a detect-guest step before it", i+1, s.Type)
 		}
 		if s.Type == "undo" && !ids[s.Undo] {
 			return fmt.Errorf("step %d: undo names %q, which is no earlier step of type %s, nor its id", i+1, s.Undo, strings.Join(Undoable, ", "))

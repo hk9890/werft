@@ -101,25 +101,6 @@ func TestProvisionAsksEverythingBeforeItChangesAnything(t *testing.T) {
 		"^CreateVolumeFrom testvm-full.qcow2", "^CreateVolumeFrom testvm-full_VARS.qcow2", "^DefineDomain testvm-full$")
 }
 
-// vm made the old clone and its reset points: copies of its NVRAM next to
-// it. They go with the clone, as in vm's remove_full_image.
-func TestProvisionDeletesTheNVRAMCopiesOfTheOldClone(t *testing.T) {
-	w := newWorld(t)
-	w.defineClone()
-	for _, name := range []string{"testvm-full_VARS.qcow2.clean.bak", "testvm_VARS.qcow2.clean-install.bak"} {
-		_, err := w.fake.CreateVolume("nvram", "<volume><name>"+name+"</name><capacity>1</capacity></volume>")
-		must(t, err)
-	}
-	if _, err := provision(t, w, true); err != nil {
-		t.Fatalf("provision: %v", err)
-	}
-	names, err := w.fake.Volumes("nvram")
-	must(t, err)
-	if slices.Contains(names, "testvm-full_VARS.qcow2.clean.bak") || !slices.Contains(names, "testvm_VARS.qcow2.clean-install.bak") {
-		t.Errorf("nvram pool = %q, want only the copy of the old clone gone", names)
-	}
-}
-
 func TestProvisionReplacesACloneTwice(t *testing.T) {
 	w := newWorld(t)
 	for range 2 {

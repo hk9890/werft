@@ -198,3 +198,23 @@ func TestMemory(t *testing.T) {
 		}
 	}
 }
+
+// A reset point taken by werft v0.10.0 or earlier holds the old line, and
+// seal and reset still read it as LUKS.
+func TestHasLUKSMarker(t *testing.T) {
+	tests := []struct {
+		description string
+		want        bool
+	}{
+		{"notes\nwerft: the disk asks for the guest password at boot", true},
+		{"vm: the disk asks for the guest password at boot\nnotes", true},
+		{"notes", false},
+		{"", false},
+		{"notes: the disk asks for the guest password at boot", false},
+	}
+	for _, tt := range tests {
+		if got := domxml.HasLUKSMarker(tt.description); got != tt.want {
+			t.Errorf("HasLUKSMarker(%q) = %v, want %v", tt.description, got, tt.want)
+		}
+	}
+}

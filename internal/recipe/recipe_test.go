@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/recipe"
@@ -78,7 +79,7 @@ label = "clean"
 
 func TestLoad(t *testing.T) {
 	path := write(t, valid)
-	r, err := recipe.Load(path)
+	r, err := recipe.Load(path, []string{"omarchy", "ubuntu"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,6 +119,8 @@ func TestLoadRejects(t *testing.T) {
 		{"unknown secret", steps("[[steps]]\ntype = \"pinentry\"\nsecret = \"nope\"\n"), `unknown secret "nope"`},
 		{"unknown family", steps("[[steps]]\ntype = \"detect-guest\"\n[[steps]]\ntype = \"boot\"\nfamily = \"debian\"\n"), `unknown family "debian"`},
 		{"family before detect", steps("[[steps]]\ntype = \"boot\"\nfamily = \"ubuntu\"\n"), "needs a detect-guest step before it"},
+		{"autologin before detect", steps("[[steps]]\ntype = \"autologin\"\n[[steps]]\ntype = \"detect-guest\"\n"), "step 1: autologin needs a detect-guest step before it"},
+		{"wait-session before detect", steps("[[steps]]\ntype = \"wait-session\"\n"), "step 1: wait-session needs a detect-guest step before it"},
 		{"undo of nothing", steps("[[steps]]\ntype = \"undo\"\nstep = \"sudo-grant\"\n"), `undo names "sudo-grant"`},
 		{"undo of a step without cleanup", steps("[[steps]]\ntype = \"boot\"\n[[steps]]\ntype = \"undo\"\nstep = \"boot\"\n"), `undo names "boot"`},
 		{"generalize without clone", steps("[[steps]]\ntype = \"generalize\"\n"), "generalize needs a clone"},
@@ -125,7 +128,7 @@ func TestLoadRejects(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			_, err := recipe.Load(write(t, tt.content))
+			_, err := recipe.Load(write(t, tt.content), []string{"ubuntu"})
 			if !failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), tt.want) {
 				t.Errorf("err = %v, want usage error with %q", err, tt.want)
 			}
@@ -133,8 +136,37 @@ func TestLoadRejects(t *testing.T) {
 	}
 }
 
+// A step family must be a family of config.toml: omarchy is none until the
+// config names it.
+func TestFamiliesComeFromConfig(t *testing.T) {
+	path := write(t, valid)
+	for _, tt := range []struct {
+		config  string
+		wantErr bool
+	}{
+		{"", true},
+		{"[families.omarchy]\ndetect = \"[ -d /usr/share/omarchy ]\"\nsession = \"Hyprland\"\n", false},
+	} {
+		configPath := filepath.Join(t.TempDir(), "config.toml")
+		if err := os.WriteFile(configPath, []byte(tt.config), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := config.Load(configPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = recipe.Load(path, cfg.Families.Names())
+		if tt.wantErr && (!failure.Is(err, failure.Usage) || !strings.Contains(err.Error(), `unknown family "omarchy"; known: ubuntu; families come from [families] in config.toml`)) {
+			t.Errorf("config %q: err = %v, want the unknown family omarchy", tt.config, err)
+		}
+		if !tt.wantErr && err != nil {
+			t.Errorf("config %q: %v", tt.config, err)
+		}
+	}
+}
+
 func TestLoadMissingFile(t *testing.T) {
-	_, err := recipe.Load(filepath.Join(t.TempDir(), "none.toml"))
+	_, err := recipe.Load(filepath.Join(t.TempDir(), "none.toml"), nil)
 	if !failure.Is(err, failure.NotFound) {
 		t.Errorf("err = %v", err)
 	}
@@ -164,7 +196,7 @@ dir = "~/no/such/checks"
 	if err != nil || spec.Pass != "werft/guest-password" || spec.Keyring["username"] != "tester" {
 		t.Errorf("GuestPassword = %+v, %v", spec, err)
 	}
-	if _, err := recipe.Load(path); err == nil {
+	if _, err := recipe.Load(path, nil); err == nil {
 		t.Error("control: Load accepts the missing checks dir")
 	}
 	_, err = recipe.GuestPassword(filepath.Join(t.TempDir(), "none.toml"))

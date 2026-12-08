@@ -18,14 +18,13 @@ import (
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/lease"
-	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/steps"
 	"github.com/hk9890/werft/internal/virt"
 )
 
-// The timeouts of vm: a guest takes a DHCP lease within a minute of its
-// start, and powers off within two minutes of an ACPI request.
+// A guest takes a DHCP lease within a minute of its start, and powers off
+// within two minutes of an ACPI request.
 const (
 	AddressTimeout  = 60 * time.Second
 	ShutdownTimeout = 120 * time.Second
@@ -34,7 +33,7 @@ const (
 
 // Entry is one domain in the list. Used and Size are the allocation and
 // capacity of its first disk, nil when that disk is in no storage pool.
-// ResetPoints counts native snapshots and the reset points vm keeps.
+// ResetPoints counts the reset points (native snapshots).
 // Address is empty unless the domain runs. Lease marks a lease VM: a domain
 // with the werft lease metadata.
 type Entry struct {
@@ -87,14 +86,10 @@ func describe(h virt.Hypervisor, name string) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	legacy, err := resetpoint.LegacyOf(d)
-	if err != nil {
-		return Entry{}, err
-	}
 	e := Entry{
 		Name:        name,
 		State:       state.String(),
-		ResetPoints: len(native) + len(legacy),
+		ResetPoints: len(native),
 		LUKS:        domxml.HasLUKSMarker(domxml.Description(d)),
 	}
 	_, err = h.DomainMetadata(name, lease.Namespace)
@@ -109,8 +104,8 @@ func describe(h virt.Hypervisor, name string) (Entry, error) {
 	return e, nil
 }
 
-// diskUsage is the allocation and capacity of the first disk, as vm shows
-// them. A disk outside every pool, such as a block device, has none.
+// diskUsage is the allocation and capacity of the first disk. A disk outside
+// every pool, such as a block device, has none.
 func diskUsage(h virt.Hypervisor, d *libvirtxml.Domain) (used, size *uint64) {
 	for _, disk := range domxml.Disks(d) {
 		if disk.Device != "disk" || (disk.Source == "" && disk.Volume == "") {

@@ -224,7 +224,7 @@ func TestPrepareAddsTheKeyOverTheUsersOwnKey(t *testing.T) {
 
 func TestPrepareOmarchyMarksTheDisk(t *testing.T) {
 	w := freshWorld(t)
-	w.shell.omarchy, w.shell.luks = true, true
+	w.shell.omarchy, w.shell.osID, w.shell.luks = true, "arch", true
 	if _, err := w.run(steps.Prepare(), false); err != nil {
 		t.Fatalf("prepare: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestPrepareDroppedSudoCheckBlamesNoPassword(t *testing.T) {
 // no base is taken.
 func TestPrepareDroppedLUKSProbeKeepsTheMarker(t *testing.T) {
 	w := freshWorld(t)
-	w.shell.omarchy, w.shell.luks = true, true
+	w.shell.omarchy, w.shell.osID, w.shell.luks = true, "arch", true
 	must(t, w.fake.SetDomainDescription(vm, "my notes\n"+domxml.LUKSMarker))
 	w.shell.drop["grep -qx crypt"] = true
 	if _, err := w.run(steps.Prepare(), false); err == nil || !strings.Contains(err.Error(), "could not probe the root disk of testvm for LUKS") {
@@ -365,6 +365,9 @@ func TestPrepareWaitsForALeaseNotAVsockCID(t *testing.T) {
 	}
 }
 
+// oldLUKSMarker is the line werft v0.10.0 and earlier wrote.
+const oldLUKSMarker = "vm: the disk asks for the guest password at boot"
+
 // LUKSMark and DetectGuest change only their own lines; the user's text,
 // blank lines too, stays as it is.
 func TestPrepareKeepsTheBlankLinesOfTheDescription(t *testing.T) {
@@ -378,6 +381,8 @@ func TestPrepareKeepsTheBlankLinesOfTheDescription(t *testing.T) {
 		{"LUKS", notes, notes + "\n" + systemd259 + "\n" + domxml.LUKSMarker, true},
 		{"LUKS gone", notes + "\n" + domxml.LUKSMarker, notes + "\n" + systemd259, false},
 		{"empty, LUKS", "", systemd259 + "\n" + domxml.LUKSMarker, true},
+		{"old LUKS line", notes + "\n" + oldLUKSMarker, notes + "\n" + systemd259 + "\n" + domxml.LUKSMarker, true},
+		{"old LUKS line gone", notes + "\n" + oldLUKSMarker, notes + "\n" + systemd259, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

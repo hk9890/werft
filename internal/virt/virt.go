@@ -38,9 +38,6 @@ type Hypervisor interface {
 	SetDomainDescription(name, description string) error
 
 	CreateSnapshot(domain, name, description string) error
-	// RedefineSnapshot adds the metadata of a snapshot that exists already in
-	// the disks: xml is a full snapshot description, with its domain.
-	RedefineSnapshot(domain, xml string) error
 	Snapshots(domain string) ([]string, error)
 	SnapshotXML(domain, name string) (string, error)
 	RevertSnapshot(domain, name string) error
