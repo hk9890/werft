@@ -91,7 +91,7 @@ With several build VMs, `provision`:
 - Goes on with the next VM after a VM fails. Ctrl-C stops the batch after the cleanup of the VM that
   runs.
 - Prints a summary: the result, time and log of each VM, and the new `-full` VMs. The exit code is
-  that of the failures when they all have the same kind, else 1.
+  that of the failures when they all have the same kind and the batch was not interrupted, else 1.
 - Takes `--key` with one build VM only: the stick comes back at its default mount point after each
   VM.
 
