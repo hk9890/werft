@@ -67,9 +67,15 @@ func (c *cli) newBuildVMRun(name string, yes bool, out io.Writer, p pipeline.Pro
 	if err != nil {
 		return fail(err)
 	}
-	home, _ := os.UserHomeDir()
-	userKey := filepath.Join(home, ".ssh", "id_ed25519")
-	if err := guest.WriteConfig(dir.SSHConfig(), dir.SSHKey(), userKey); err != nil {
+	cfg, err := loadConfig()
+	if err != nil {
+		return fail(err)
+	}
+	var userKeys []string
+	if cfg.UserKey != "" {
+		userKeys = append(userKeys, cfg.UserKey)
+	}
+	if err := guest.WriteConfig(dir.SSHConfig(), dir.SSHKey(), userKeys...); err != nil {
 		return fail(failure.Wrap(failure.Failed, err, "write %s", dir.SSHConfig()))
 	}
 	r = (&pipeline.Run{
@@ -87,7 +93,7 @@ func (c *cli) newBuildVMRun(name string, yes bool, out io.Writer, p pipeline.Pro
 		GuestDir:  guestDir,
 		SSHConfig: dir.SSHConfig(),
 		SSHKey:    dir.SSHKey(),
-		UserKey:   userKey,
+		UserKey:   cfg.UserKey,
 		Addr:      guest.Addr{User: u.Username},
 	}).Init()
 	return r, close, nil

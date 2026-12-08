@@ -11,14 +11,20 @@ werft does not know is an error.
 pool = "werft"                   # storage pool of stock images and leases
 memory_budget_mib = 4096         # host memory that leases leave free
 recipe = "~/recipes/base.toml"   # the recipe of every build VM that [recipes] does not name
+user_key = "~/.ssh/id_ed25519"   # your own key that prepare puts in build VMs; "" for none
 
 [recipes]
 ubuntu-26-04 = "ubuntu.toml"     # the recipe of one build VM
 ```
 
-The values of `pool` and `memory_budget_mib` above are the defaults; `recipe` has none. A relative
-path is relative to the directory of `config.toml`. werft creates the pool in
+The values of `pool`, `memory_budget_mib` and `user_key` above are the defaults; `recipe` has none.
+A relative path is relative to the directory of `config.toml`. werft creates the pool in
 `/var/lib/libvirt/images/<pool>/` when it first needs it.
+
+`user_key` is the private half of your own SSH key. `prepare` adds its `.pub` file to
+`~/.ssh/authorized_keys` in the build VM, so `ssh <vm>` works without werft. When the `.pub` file
+does not exist, `prepare` adds only the werft key. `prepare` does not remove a key that it added
+before: when you change `user_key`, remove the old key from the VM yourself.
 
 ## Passwords
 

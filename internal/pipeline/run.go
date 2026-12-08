@@ -78,8 +78,9 @@ type Run struct {
 	SSHConfig string
 	// SSHKey is the private key prepare installs in the guest.
 	SSHKey string
-	// UserKey is the user's own private key; prepare installs its public
-	// half too, so ssh <name> works without werft.
+	// UserKey is the user's own private key, from user_key of config.toml;
+	// empty means none. prepare installs its public half too, so ssh <name>
+	// works without werft.
 	UserKey string
 	LogPath string
 	// KeyMount is where the usb-passthrough stick is mounted on the host;

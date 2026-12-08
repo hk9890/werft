@@ -23,6 +23,9 @@ type Config struct {
 	Recipe string `toml:"recipe"`
 	// Recipes maps a build VM to its provision recipe.
 	Recipes map[string]string `toml:"recipes"`
+	// UserKey is the user's own private key; prepare installs its public
+	// half in build VMs. Empty means none.
+	UserKey string `toml:"user_key"`
 }
 
 // RecipeFor is the recipe path of build VM vm, empty when there is none.
@@ -36,7 +39,9 @@ func (c Config) RecipeFor(vm string) string {
 // PoolPath is the directory werft gives the pool when it creates it.
 func (c Config) PoolPath() string { return filepath.Join("/var/lib/libvirt/images", c.Pool) }
 
-func Default() Config { return Config{Pool: "werft", MemoryBudgetMiB: 4096} }
+func Default() Config {
+	return Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "~/.ssh/id_ed25519"}
+}
 
 // Path is $XDG_CONFIG_HOME/werft/config.toml, else ~/.config/werft/config.toml.
 func Path() (string, error) {
@@ -57,7 +62,7 @@ func Load(path string) (Config, error) {
 	c := Default()
 	md, err := toml.DecodeFile(path, &c)
 	if errors.Is(err, os.ErrNotExist) {
-		return Default(), nil
+		return resolvePaths(filepath.Dir(path), Default()), nil
 	}
 	if err != nil {
 		return Config{}, fmt.Errorf("read %s: %w", path, err)
@@ -72,11 +77,17 @@ func Load(path string) (Config, error) {
 	if c.Pool == "" {
 		return Config{}, fmt.Errorf("read %s: pool is empty", path)
 	}
-	c.Recipe = resolve(filepath.Dir(path), c.Recipe)
+	return resolvePaths(filepath.Dir(path), c), nil
+}
+
+// resolvePaths resolves the path keys of c as resolve does.
+func resolvePaths(dir string, c Config) Config {
+	c.Recipe = resolve(dir, c.Recipe)
 	for vm, p := range c.Recipes {
-		c.Recipes[vm] = resolve(filepath.Dir(path), p)
+		c.Recipes[vm] = resolve(dir, p)
 	}
-	return c, nil
+	c.UserKey = resolve(dir, c.UserKey)
+	return c
 }
 
 // resolve expands a leading ~/ and makes a relative path relative to dir.

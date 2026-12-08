@@ -57,7 +57,7 @@ The VM keeps its current state and has no reset point after. Take one with `werf
 `werft provision` runs a [recipe](recipes.md) on a build VM and keeps the result as `<name>-full`.
 
 ```sh
-werft prepare ubuntu-26-04                   # once: werft key and your own key, hostname, provision-base
+werft prepare ubuntu-26-04                   # once: werft key and your own key (user_key), hostname, provision-base
 werft provision ubuntu-26-04                 # reset, run the recipe, clone to ubuntu-26-04-full
 werft provision --recipe my.toml ubuntu-26-04
 werft provision --key /media/$USER/BACKUP ubuntu-26-04  # the stick of usb-passthrough at another mount point

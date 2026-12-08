@@ -20,16 +20,21 @@ func write(t *testing.T, content string) string {
 }
 
 func TestLoad(t *testing.T) {
+	t.Setenv("HOME", "/home/u")
+	defaults := config.Default()
+	defaults.UserKey = "/home/u/.ssh/id_ed25519"
 	tests := []struct {
 		name    string
 		path    string
 		want    config.Config
 		wantErr string
 	}{
-		{"missing file", filepath.Join(t.TempDir(), "none.toml"), config.Default(), ""},
-		{"empty file", write(t, ""), config.Default(), ""},
-		{"pool set", write(t, `pool = "lab"`), config.Config{Pool: "lab", MemoryBudgetMiB: 4096}, ""},
-		{"memory budget set", write(t, "memory_budget_mib = 0\n"), config.Config{Pool: "werft"}, ""},
+		{"missing file", filepath.Join(t.TempDir(), "none.toml"), defaults, ""},
+		{"empty file", write(t, ""), defaults, ""},
+		{"pool set", write(t, `pool = "lab"`), config.Config{Pool: "lab", MemoryBudgetMiB: 4096, UserKey: defaults.UserKey}, ""},
+		{"memory budget set", write(t, "memory_budget_mib = 0\n"), config.Config{Pool: "werft", UserKey: defaults.UserKey}, ""},
+		{"user key set", write(t, `user_key = "~/.ssh/id_ecdsa"`), config.Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "/home/u/.ssh/id_ecdsa"}, ""},
+		{"no user key", write(t, `user_key = ""`), config.Config{Pool: "werft", MemoryBudgetMiB: 4096}, ""},
 		{"unknown key", write(t, "pool = \"lab\"\nlimit = 3\n"), config.Config{}, "unknown keys: limit"},
 		{"empty pool", write(t, `pool = ""`), config.Config{}, "pool is empty"},
 		{"syntax error", write(t, `pool = `), config.Config{}, "read "},
