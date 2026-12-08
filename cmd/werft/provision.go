@@ -78,7 +78,7 @@ func (c *cli) cmdProvision(args []string) error {
 // asks the questions of every VM, then reads the secrets of every VM. Each
 // secret is read once for the whole batch and kept in memory; a secret typed
 // at the terminal is typed twice. Each run checks again before it starts,
-// so it finds the key stick that the run before gave back; without --yes it
+// so it finds the USB stick that the run before gave back; without --yes it
 // accepts only the questions that the preflight confirmed.
 func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool) error {
 	dir, err := state.Root()

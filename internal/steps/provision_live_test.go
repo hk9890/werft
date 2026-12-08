@@ -73,7 +73,7 @@ echo "PASS  live"
 // TestProvisionLive runs a provision recipe on a scratch domain made from the
 // cloud image: reset, boot, wait-ssh over vsock, upload, run, checks,
 // poweroff, clone, generalize and snapshot. The desktop and hardware steps
-// need a desktop guest and a key stick, so they are left out.
+// need a desktop guest and a USB stick, so they are left out.
 func TestProvisionLive(t *testing.T) {
 	h := livetest.Connect(t)
 	g := livetest.NewGuest(t, h, "werft-test-pp-prov")

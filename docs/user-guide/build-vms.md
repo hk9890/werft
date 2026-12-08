@@ -68,7 +68,7 @@ labels, and **the VM goes back to the kept label and loses what it wrote since**
 werft prepare ubuntu-26-04                   # once: werft key and your own key, hostname, provision-base
 werft provision ubuntu-26-04                 # reset, run the recipe, clone to ubuntu-26-04-full
 werft provision --recipe my.toml ubuntu-26-04
-werft provision --key /media/$USER/BACKUP ubuntu-26-04  # the key stick at another mount point
+werft provision --key /media/$USER/BACKUP ubuntu-26-04  # the stick of usb-passthrough at another mount point
 werft provision ubuntu-26-04 ubuntu-24-04 omarchy-4-0    # several build VMs, one after another
 ```
 
@@ -89,7 +89,8 @@ With several build VMs, `provision`:
   its state.
 - Reads each secret once and keeps it in memory for the whole batch; it stores it nowhere. Type a
   secret that the terminal asks for twice.
-- Runs the VMs one at a time, so the key stick is in one VM only. Each VM gets its own log.
+- Runs the VMs one at a time: a USB stick that the recipe hands over can be in one VM only. Each VM
+  gets its own log.
 - Goes on with the next VM after a VM fails. Ctrl-C stops the batch after the cleanup of the VM that
   runs.
 - Prints a summary: the result, time and log of each VM, and the new `-full` VMs. The exit code is

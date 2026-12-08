@@ -36,8 +36,7 @@ werft uses the first line of the item or entry.
 
 - Put the guest password in the keyring. Every process of your user can already reach the VMs it
   unlocks.
-- Give a secret that must never be stored, such as the passphrase of a GPG key on a key stick, only a
-  `prompt`. Never put it in the keyring, in `pass` or in a file: werft cannot tell it from another
+- Give a secret that must never be stored, such as a GPG passphrase, only a `prompt`. Never put it in the keyring, in `pass` or in a file: werft cannot tell it from another
   secret. Such a recipe needs a person at the terminal.
 
 ## Steps
