@@ -191,6 +191,12 @@ func TestMigrateLive(t *testing.T) {
 	g.Boot()
 	mark(g, "later", false)
 	g.Poweroff()
+	// Control: without a reset both changes survive a boot.
+	g.Boot()
+	if got := guestState(g); got != "later\nnovar" {
+		t.Fatalf("state before the reset = %q", got)
+	}
+	g.Poweroff()
 	werftJSON(t, 0, "reset", "--yes", g.Name, "base")
 	g.Boot()
 	if got := guestState(g); got != "now\nvar" {
