@@ -67,24 +67,37 @@ type pushed struct {
 	cleaner Cleaner
 }
 
-// Preflight does everything Execute does before the first step runs: the
-// checks, the questions and the secrets. It changes nothing. A batch calls
-// it for every build VM first, so every question and secret comes before
-// the first VM changes.
+// Preflight does everything Execute does before the first step runs: Check,
+// Confirm and ReadSecrets. It changes nothing.
 func Preflight(r *Run, entries []Entry) error {
+	if err := Check(r, entries); err != nil {
+		return err
+	}
+	if err := Confirm(r); err != nil {
+		return err
+	}
+	return ReadSecrets(r)
+}
+
+// Check runs the check of every entry, and fails when a question or a
+// prompt-only secret needs a terminal that is not there. A batch calls it
+// for every build VM, then Confirm for every VM, then ReadSecrets: every
+// question comes before the first secret of the batch.
+func Check(r *Run, entries []Entry) error {
 	for _, e := range entries {
 		if err := e.Step.Check(r); err != nil {
 			return err
 		}
 	}
-	if err := r.needsTerminal(); err != nil {
-		return err
-	}
-	if err := r.askQuestions(); err != nil {
-		return err
-	}
-	return r.readSecrets()
+	return r.needsTerminal()
 }
+
+// Confirm asks the questions that the checks queued, unless the run answers
+// yes to all.
+func Confirm(r *Run) error { return r.askQuestions() }
+
+// ReadSecrets reads the secrets that the checks declared.
+func ReadSecrets(r *Run) error { return r.readSecrets() }
 
 // Execute runs Preflight, then the entries. On failure it leaves the domain
 // running and names the SSH command and the log in the error.
@@ -112,10 +125,10 @@ func run(r *Run, entries []Entry) error {
 			return failure.Wrap(failure.Failed, err, "interrupted before %s", e.Name)
 		}
 		if e.Family != "" && e.Family != r.Family {
-			r.Printf("[%d/%d] %s %s: skipped, %s is no %s guest", i+1, len(entries), r.Now().Format(time.TimeOnly), e.Name, r.Domain, e.Family)
+			r.Printf("[%d/%d] %s %s: skipped, %s is no %s guest", i+1, len(entries), time.Now().Format(time.TimeOnly), e.Name, r.Domain, e.Family)
 			continue
 		}
-		r.Printf("[%d/%d] %s %s", i+1, len(entries), r.Now().Format(time.TimeOnly), e.Name)
+		r.Printf("[%d/%d] %s %s", i+1, len(entries), time.Now().Format(time.TimeOnly), e.Name)
 		if c, ok := e.Step.(Cleaner); ok {
 			r.stack = append(r.stack, pushed{id: e.id(), cleaner: c})
 		}
@@ -205,11 +218,16 @@ func (r *Run) Declare(name string, spec secret.Spec, validate ...func(string) er
 
 func (r *Run) readSecrets() error {
 	for _, name := range r.order {
-		v, err := secret.Read(r.specs[name], r.Secrets, r.Prompter, func(note string) {
-			r.Printf("%s %s", name, note)
-		})
-		if err != nil {
-			return err
+		spec := r.specs[name]
+		key := r.answerKey(name, spec)
+		v, ok := r.Answers[key]
+		if !ok {
+			var err error
+			if v, err = secret.Read(spec, r.Secrets, r.Prompter, func(note string) {
+				r.Printf("%s %s", name, note)
+			}); err != nil {
+				return err
+			}
 		}
 		for _, validate := range r.validators[name] {
 			if err := validate(v); err != nil {
@@ -217,8 +235,21 @@ func (r *Run) readSecrets() error {
 			}
 		}
 		r.values[name] = v
+		if r.Answers != nil {
+			r.Answers[key] = v
+		}
 	}
 	return nil
+}
+
+// answerKey names a secret in Answers: by its name and every source, and
+// for the guest password by the build VM too, because each VM has its own.
+func (r *Run) answerKey(name string, spec secret.Spec) string {
+	key := strings.Join([]string{name, secret.Attributes(spec.Keyring), spec.Pass, spec.Prompt}, "\x00")
+	if name == GuestPassword {
+		key += "\x00" + r.BuildVM
+	}
+	return key
 }
 
 // Secret is the value of a declared secret, empty before it is read.

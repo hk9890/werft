@@ -73,19 +73,19 @@ func (c *cli) cmdProvision(args []string) error {
 	return nil
 }
 
-// provisionBatch provisions several build VMs, one at a time. It takes the
-// locks of every VM and runs every preflight first, so every question and
-// every secret comes before the first VM changes. Each secret is read once
-// for the whole batch, and one typed at the terminal is typed twice. Each run checks again
-// before it starts, so it finds the key stick that the run before gave
-// back.
+// provisionBatch provisions several build VMs, one at a time. Before the
+// first VM changes it takes the locks and runs the checks of every VM, then
+// asks the questions of every VM, then reads the secrets of every VM. Each
+// secret is read once for the whole batch and kept in memory; a secret typed
+// at the terminal is typed twice. Each run checks again before it starts,
+// so it finds the key stick that the run before gave back.
 func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool) error {
 	dir, err := state.Root()
 	if err != nil {
 		return err
 	}
-	p := batchPrompter{prompter{c}, &secret.Remembered{Terminal: prompter{c}}}
-	store := &secret.RememberedStore{Store: c.secretStore()}
+	p := batchPrompter{prompter{c}}
+	answers := map[string]string{}
 	unlocks := make([]func(), len(names))
 	defer func() {
 		for _, unlock := range unlocks {
@@ -94,24 +94,31 @@ func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool)
 			}
 		}
 	}()
+	runs := make([]*pipeline.Run, len(names))
 	results := make([]provisioned, len(names))
 	jobs := make([]batch.Job, len(names))
 	for i, name := range names {
 		results[i] = provisioned{BuildVM: name}
+		check := func() error {
+			r, done, err := c.newBuildVMRun(name, yes, c.stderr, p, false)
+			if err != nil {
+				return err
+			}
+			defer done()
+			if unlocks[i], err = lockBuildVM(dir, name); err != nil {
+				return err
+			}
+			r.Answers = answers
+			r.PasswordSpec = passwordSpec(recipes[i].GuestPassword, r.User, name)
+			runs[i] = r
+			return pipeline.Check(r, steps.FromRecipe(recipes[i]))
+		}
 		jobs[i] = batch.Job{
 			Name: name,
-			Preflight: func() error {
-				r, done, err := c.newBuildVMRun(name, yes, c.stderr, p, false)
-				if err != nil {
-					return err
-				}
-				defer done()
-				if unlocks[i], err = lockBuildVM(dir, name); err != nil {
-					return err
-				}
-				r.Secrets = store
-				r.PasswordSpec = passwordSpec(recipes[i].GuestPassword, r.User, name)
-				return pipeline.Preflight(r, steps.FromRecipe(recipes[i]))
+			Preflight: []func() error{
+				check,
+				func() error { return pipeline.Confirm(runs[i]) },
+				func() error { return pipeline.ReadSecrets(runs[i]) },
 			},
 			Run: func(ctx context.Context) error {
 				c.progress("== %d/%d %s", i+1, len(names), name)
@@ -119,7 +126,7 @@ func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool)
 				r, done, err := c.newBuildVMRun(name, true, c.stderr, p, false)
 				if err == nil {
 					defer done()
-					r.Ctx, r.Secrets = ctx, store
+					r.Ctx, r.Answers = ctx, answers
 					results[i], err = c.provision(r, recipes[i])
 				}
 				if err != nil {
@@ -135,8 +142,9 @@ func (c *cli) provisionBatch(names []string, recipes []*recipe.Recipe, yes bool)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	outcomes := batch.Run(ctx, jobs, time.Now)
-	c.writeBatchSummary(results, outcomes)
-	if err := batch.Err(outcomes); err != nil {
+	err = batch.Err(outcomes, ctx.Err() != nil)
+	c.writeBatchSummary(results, outcomes, err)
+	if err != nil {
 		return resultWritten{err}
 	}
 	return nil
@@ -151,7 +159,10 @@ type batchEntry struct {
 	Error   map[string]string `json:"error,omitempty"`
 }
 
-func (c *cli) writeBatchSummary(results []provisioned, outcomes []batch.Result) {
+// writeBatchSummary prints a table, or under --json one document: the
+// entries under "results" and, when the batch failed, the error document
+// of every failed command under "error".
+func (c *cli) writeBatchSummary(results []provisioned, outcomes []batch.Result, batchErr error) {
 	entries := make([]batchEntry, len(results))
 	var ready []string
 	for i, o := range outcomes {
@@ -161,13 +172,17 @@ func (c *cli) writeBatchSummary(results []provisioned, outcomes []batch.Result) 
 			e.Result = "not_run"
 		case o.Err != nil:
 			e.Result = "failed"
-			e.Error = map[string]string{"kind": string(failure.KindOf(o.Err)), "message": o.Err.Error()}
+			e.Error = errorDoc(o.Err)
 		default:
 			ready = append(ready, e.Domain)
 		}
 		entries[i] = e
 	}
-	c.output(entries, func(w io.Writer) {
+	doc := map[string]any{"results": entries}
+	if batchErr != nil {
+		doc["error"] = errorDoc(batchErr)
+	}
+	c.output(doc, func(w io.Writer) {
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 		_, _ = fmt.Fprintln(tw, "BUILD VM\tRESULT\tTIME\tLOG")
 		for i, e := range entries {

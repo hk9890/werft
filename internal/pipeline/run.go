@@ -64,8 +64,9 @@ type Run struct {
 	// Yes answers every question with yes.
 	Yes   bool
 	Sleep func(time.Duration)
-	// Now is the clock of the step lines.
-	Now func() time.Time
+	// Answers, when set, holds the secrets that the runs of a batch read,
+	// so each is read once for all of them. It stays in memory.
+	Answers map[string]string
 
 	// BuildVM is the domain the run is for; Domain is the one the steps act
 	// on, the clone after the clone step.
@@ -114,9 +115,7 @@ func (r *Run) Init() *Run {
 	if r.Sleep == nil {
 		r.Sleep = r.pause
 	}
-	if r.Now == nil {
-		r.Now = time.Now
-	}
+
 	return r
 }
 

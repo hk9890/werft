@@ -149,51 +149,12 @@ func output(name string, args ...string) (string, error) {
 	return string(out), err
 }
 
-// Remembered is a Terminal for a batch of runs. It asks each prompt once and
-// gives the same answer on every later ask, so a person types a secret once
-// for all the runs. The first time it asks twice, and fails with
-// failure.SecretUnavailable when the two answers differ: a typo would
-// otherwise fail every run of the batch, late. The answers stay in memory.
-type Remembered struct {
-	Terminal Terminal
-	answers  map[string]string
-}
+// Twice is a Terminal that asks each secret twice and fails with
+// failure.SecretUnavailable when the two answers differ. A batch reads a
+// secret once for all its runs, so a typo would fail every run, late.
+type Twice struct{ Terminal Terminal }
 
-// RememberedStore is a Store for a batch of runs: it reads each keyring item
-// and pass entry once, so a keyring that locks during the batch asks
-// nothing. It keeps only the values it read, in memory.
-type RememberedStore struct {
-	Store  Store
-	values map[string]string
-}
-
-func (s *RememberedStore) Lookup(attributes map[string]string) (string, error) {
-	return s.remember("keyring "+Attributes(attributes), func() (string, error) { return s.Store.Lookup(attributes) })
-}
-
-func (s *RememberedStore) Show(entry string) (string, error) {
-	return s.remember("pass "+entry, func() (string, error) { return s.Store.Show(entry) })
-}
-
-func (s *RememberedStore) remember(key string, read func() (string, error)) (string, error) {
-	if v, ok := s.values[key]; ok {
-		return v, nil
-	}
-	v, err := read()
-	if err != nil || v == "" {
-		return v, err
-	}
-	if s.values == nil {
-		s.values = map[string]string{}
-	}
-	s.values[key] = v
-	return v, nil
-}
-
-func (t *Remembered) ReadSecret(prompt string) (string, error) {
-	if v, ok := t.answers[prompt]; ok {
-		return v, nil
-	}
+func (t Twice) ReadSecret(prompt string) (string, error) {
 	v, err := t.Terminal.ReadSecret(prompt)
 	if err != nil || v == "" {
 		return v, err
@@ -205,9 +166,5 @@ func (t *Remembered) ReadSecret(prompt string) (string, error) {
 	if again != v {
 		return "", failure.New(failure.SecretUnavailable, "the two answers to %q differ", prompt)
 	}
-	if t.answers == nil {
-		t.answers = map[string]string{}
-	}
-	t.answers[prompt] = v
 	return v, nil
 }

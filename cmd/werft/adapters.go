@@ -183,15 +183,12 @@ func (p prompter) ReadSecret(prompt string) (string, error) {
 	return v, nil
 }
 
-// batchPrompter is the prompter of a batch: it asks each secret once for
-// all the runs, through remembered.
-type batchPrompter struct {
-	prompter
-	remembered *secret.Remembered
-}
+// batchPrompter is the prompter of a batch: it asks each secret twice,
+// because the batch reads it once for all its runs.
+type batchPrompter struct{ prompter }
 
 func (p batchPrompter) ReadSecret(prompt string) (string, error) {
-	return p.remembered.ReadSecret(prompt)
+	return secret.Twice{Terminal: p.prompter}.ReadSecret(prompt)
 }
 
 // sshAnswers makes the probe of werft start: true when sshd in the build VM

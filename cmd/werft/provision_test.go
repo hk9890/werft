@@ -77,8 +77,8 @@ type batchHost struct {
 	*rpHost
 	answers []string
 	asked   int
-	// lookups counts the keyring reads.
-	lookups int
+	// lookups and shows count the keyring and pass reads.
+	lookups, shows int
 }
 
 func (bh *batchHost) Lookup(map[string]string) (string, error) {
@@ -86,7 +86,10 @@ func (bh *batchHost) Lookup(map[string]string) (string, error) {
 	return "guest-secret", nil
 }
 
-func (bh *batchHost) Show(string) (string, error) { return "", errors.New("no pass") }
+func (bh *batchHost) Show(string) (string, error) {
+	bh.shows++
+	return "", errors.New("no pass")
+}
 
 func newBatchHost(t *testing.T) *batchHost {
 	t.Helper()
@@ -180,10 +183,17 @@ func TestProvisionBatchGoesOnAfterAFailedBuildVM(t *testing.T) {
 	if r.code != 4 {
 		t.Fatalf("provision = %+v, want the exit code of the conflict of vm2", r)
 	}
-	var entries []map[string]any
-	if err := json.Unmarshal([]byte(r.stdout), &entries); err != nil {
-		t.Fatalf("stdout is no JSON list: %v\n%s", err, r.stdout)
+	var doc struct {
+		Results []map[string]any  `json:"results"`
+		Error   map[string]string `json:"error"`
 	}
+	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil {
+		t.Fatalf("stdout is no JSON document: %v\n%s", err, r.stdout)
+	}
+	if doc.Error["kind"] != "conflict" || doc.Error["message"] != "1 of 3 build VMs failed: vm2" {
+		t.Errorf("error = %v", doc.Error)
+	}
+	entries := doc.Results
 	var got []string
 	for _, e := range entries {
 		got = append(got, e["build_vm"].(string)+" "+e["result"].(string))
@@ -247,7 +257,7 @@ func TestProvisionBatchAsksATypedSecretOnce(t *testing.T) {
 	}
 }
 
-func TestProvisionBatchReadsAStoredSecretOnce(t *testing.T) {
+func TestProvisionBatchReadsTheGuestPasswordOncePerVM(t *testing.T) {
 	bh := newBatchHost(t)
 	// poweroff declares the guest password; it never runs, because the
 	// snapshot before it fails on a running VM.
@@ -257,8 +267,8 @@ func TestProvisionBatchReadsAStoredSecretOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	bh.start(t, "vm1", "vm2")
-	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || bh.lookups != 1 {
-		t.Errorf("provision = %+v, keyring read %d times, want once for the batch", r, bh.lookups)
+	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || bh.lookups != 2 {
+		t.Errorf("provision = %+v, keyring read %d times, want once per VM: each VM has its own guest password, and the runs read none again", r, bh.lookups)
 	}
 }
 
@@ -271,5 +281,52 @@ func TestProvisionOneBuildVMKeepsItsJSON(t *testing.T) {
 	}
 	if got["build_vm"] != "vm1" || got["domain"] != "vm1" || !strings.Contains(got["log"], "provision-vm1-") || len(got) != 3 {
 		t.Errorf("JSON = %v", got)
+	}
+}
+
+// withSteps writes a recipe of the snapshot step after extra, then steps.
+func withSteps(t *testing.T, extra, steps string) string {
+	t.Helper()
+	path := writeTestRecipe(t, extra)
+	data, _ := os.ReadFile(path)
+	if err := os.WriteFile(path, append(data, steps...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// The run steps never run: the snapshot before them fails on a running VM.
+const runSteps = "[[steps]]\ntype = \"run\"\ncommand = \"true\"\nsecret = \"a\"\n[[steps]]\ntype = \"run\"\ncommand = \"true\"\nsecret = \"b\"\n"
+
+func TestProvisionBatchAsksEveryQuestionBeforeAnySecret(t *testing.T) {
+	bh := newBatchHost(t)
+	if r := bh.run("snapshot", "vm2", "x"); r.code != 0 {
+		t.Fatalf("snapshot = %+v", r)
+	}
+	recipe := withSteps(t, "[secrets.a]\nprompt = \"A\"\n[secrets.b]\nprompt = \"B\"\n", runSteps)
+	// The question of vm2 (retake x) gets no; the secrets of vm1 are not asked yet.
+	r := bh.run("provision", "--recipe", recipe, "vm1", "vm2")
+	if r.code != 5 || bh.asked != 0 {
+		t.Errorf("provision = %+v, secrets asked %d times, want the question of vm2 first and no secret", r, bh.asked)
+	}
+}
+
+func TestProvisionBatchKeepsTwoSecretsWithOnePromptApart(t *testing.T) {
+	bh := newBatchHost(t)
+	recipe := withSteps(t, "[secrets.a]\nprompt = \"Same\"\n[secrets.b]\nprompt = \"Same\"\n", runSteps)
+	bh.start(t, "vm1", "vm2")
+	bh.answers = []string{"one", "one", "two", "two"}
+	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || bh.asked != 4 {
+		t.Errorf("provision = %+v, asked %d times, want 4: each secret typed and confirmed once", r, bh.asked)
+	}
+}
+
+func TestProvisionBatchDoesNotReadAFailedSourceAgain(t *testing.T) {
+	bh := newBatchHost(t)
+	recipe := withSteps(t, "[secrets.a]\npass = \"werft/a\"\nprompt = \"A\"\n[secrets.b]\nprompt = \"B\"\n", runSteps)
+	bh.start(t, "vm1", "vm2")
+	bh.answers = []string{"a", "a", "b", "b"}
+	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || bh.shows != 1 {
+		t.Errorf("provision = %+v, pass read %d times, want once for the batch", r, bh.shows)
 	}
 }

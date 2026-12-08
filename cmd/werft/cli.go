@@ -166,8 +166,9 @@ func lookup(name string) (command, bool) {
 }
 
 // resultWritten is the error of a command that printed its result already,
-// such as the summary of a batch with a failed VM. Under --json the result
-// stays the one document on stdout; the error sets the exit code.
+// with the error in it, such as the summary of a batch with a failed VM.
+// Under --json that stays the one document on stdout; the error sets the
+// exit code.
 type resultWritten struct{ error }
 
 func (e resultWritten) Unwrap() error { return e.error }
@@ -177,13 +178,15 @@ func (c *cli) reportError(err error) {
 		return
 	}
 	if c.json {
-		c.writeJSON(map[string]any{"error": map[string]string{
-			"kind":    string(failure.KindOf(err)),
-			"message": err.Error(),
-		}})
+		c.writeJSON(map[string]any{"error": errorDoc(err)})
 		return
 	}
 	_, _ = fmt.Fprintln(c.stderr, "werft:", err)
+}
+
+// errorDoc is the value of "error" in a JSON document.
+func errorDoc(err error) map[string]string {
+	return map[string]string{"kind": string(failure.KindOf(err)), "message": err.Error()}
 }
 
 func (c *cli) writeJSON(v any) {

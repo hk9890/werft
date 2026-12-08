@@ -80,7 +80,7 @@ werft provision ubuntu-26-04 ubuntu-24-04 omarchy-4-0    # several build VMs, on
   on success and on failure. A VM that is off or does not answer on SSH keeps the change; werft then
   prints a warning or fails, and says what is left.
 - A run that fails leaves the VM running and prints the SSH command and the path of the log.
-- Each step line starts with the time of day, in the log too.
+- Each step line shows the time of day after the step number, in the log too.
 
 With several build VMs, `provision`:
 

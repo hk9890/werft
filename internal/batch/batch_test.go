@@ -27,9 +27,15 @@ func (w *world) jobs(names ...string) []batch.Job {
 	for _, n := range names {
 		jobs = append(jobs, batch.Job{
 			Name: n,
-			Preflight: func() error {
-				w.log = append(w.log, "preflight "+n)
-				return w.failPreflight[n]
+			Preflight: []func() error{
+				func() error {
+					w.log = append(w.log, "check "+n)
+					return w.failPreflight[n]
+				},
+				func() error {
+					w.log = append(w.log, "secrets "+n)
+					return nil
+				},
 			},
 			Run: func(context.Context) error {
 				w.log = append(w.log, "run "+n)
@@ -48,13 +54,23 @@ func clock() func() time.Time {
 	return func() time.Time { t = t.Add(time.Minute); return t }
 }
 
+func TestPreflightRunsPhaseByPhase(t *testing.T) {
+	w := &world{}
+	if err := batch.Preflight(w.jobs("a", "b")); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"check a", "check b", "secrets a", "secrets b"}; !slices.Equal(w.log, want) {
+		t.Errorf("log = %q, want %q", w.log, want)
+	}
+}
+
 func TestPreflightStopsAtTheFirstError(t *testing.T) {
 	w := &world{failPreflight: map[string]error{"b": failure.New(failure.NotFound, "no such domain")}}
 	err := batch.Preflight(w.jobs("a", "b", "c"))
 	if !failure.Is(err, failure.NotFound) || !strings.Contains(err.Error(), "b: no such domain") {
 		t.Fatalf("err = %v, want the not_found of b", err)
 	}
-	if want := []string{"preflight a", "preflight b"}; !slices.Equal(w.log, want) {
+	if want := []string{"check a", "check b"}; !slices.Equal(w.log, want) {
 		t.Errorf("log = %q, want %q", w.log, want)
 	}
 }
@@ -68,7 +84,7 @@ func TestAFailedJobDoesNotStopTheBatch(t *testing.T) {
 	if !results[0].Ran || results[0].Err != nil || results[0].Took != time.Minute {
 		t.Errorf("a = %+v", results[0])
 	}
-	err := batch.Err(results)
+	err := batch.Err(results, false)
 	if !failure.Is(err, failure.ChecksFailed) || err.Error() != "1 of 3 build VMs failed: b" {
 		t.Errorf("err = %v (%s), want checks_failed for b", err, failure.KindOf(err))
 	}
@@ -85,7 +101,7 @@ func TestAnInterruptStopsTheBatch(t *testing.T) {
 	if results[1].Ran || results[2].Ran {
 		t.Errorf("results = %+v, want b and c not run", results)
 	}
-	err := batch.Err(results)
+	err := batch.Err(results, true)
 	if !failure.Is(err, failure.Failed) || err.Error() != "1 of 3 build VMs failed: a; interrupted; not run: b, c" {
 		t.Errorf("err = %v (%s)", err, failure.KindOf(err))
 	}
@@ -96,16 +112,20 @@ func TestErrKind(t *testing.T) {
 	timeout := batch.Result{Name: "t", Ran: true, Err: failure.New(failure.Timeout, "x")}
 	plain := batch.Result{Name: "p", Ran: true, Err: errors.New("x")}
 	tests := []struct {
-		results []batch.Result
-		want    failure.Kind
+		results     []batch.Result
+		interrupted bool
+		want        failure.Kind
 	}{
-		{[]batch.Result{ok, ok}, ""},
-		{[]batch.Result{ok, timeout, timeout}, failure.Timeout},
-		{[]batch.Result{timeout, plain}, failure.Failed},
+		{[]batch.Result{ok, ok}, false, ""},
+		{[]batch.Result{ok, timeout, timeout}, false, failure.Timeout},
+		{[]batch.Result{timeout, plain}, false, failure.Failed},
+		// Ctrl-C during the last job: nothing is left to not run.
+		{[]batch.Result{ok, timeout}, true, failure.Failed},
+		{[]batch.Result{ok, ok}, true, failure.Failed},
 	}
 	for _, tt := range tests {
-		if got := failure.KindOf(batch.Err(tt.results)); got != tt.want {
-			t.Errorf("Err(%+v) kind = %q, want %q", tt.results, got, tt.want)
+		if got := failure.KindOf(batch.Err(tt.results, tt.interrupted)); got != tt.want {
+			t.Errorf("Err(%+v, %v) kind = %q, want %q", tt.results, tt.interrupted, got, tt.want)
 		}
 	}
 }
