@@ -104,7 +104,8 @@ func describe(h virt.Hypervisor, name string) (Entry, error) {
 	return e, nil
 }
 
-// diskUsage is the allocation and capacity of the first disk. A disk outside every pool, such as a block device, has none.
+// diskUsage is the allocation and capacity of the first disk. A disk outside
+// every pool, such as a block device, has none.
 func diskUsage(h virt.Hypervisor, d *libvirtxml.Domain) (used, size *uint64) {
 	for _, disk := range domxml.Disks(d) {
 		if disk.Device != "disk" || (disk.Source == "" && disk.Volume == "") {

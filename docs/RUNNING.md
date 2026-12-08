@@ -65,7 +65,7 @@ set `WERFT_TEST_KEEP=1`; [TESTING.md](TESTING.md), "Debug a failing live test", 
 
 ## Isolate config and state
 
-`migrate` writes its exports into the pool that `config.toml` names (default `werft`). Point a
+`seal` writes its stock images into the pool that `config.toml` names (default `werft`). Point a
 scratch run at the `werft-test` pool and a throwaway state directory:
 
 ```sh

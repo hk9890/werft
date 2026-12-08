@@ -16,7 +16,8 @@ import (
 )
 
 // TestLifecycleLive drives werft list, start and stop against a scratch
-// domain on qemu:///system. list also reads every other domain on the host, and changes none.
+// domain on qemu:///system. list also reads every other domain on the host,
+// and changes none.
 func TestLifecycleLive(t *testing.T) {
 	h := livetest.Connect(t)
 	g := livetest.NewGuest(t, h, "werft-test-lc-life")
