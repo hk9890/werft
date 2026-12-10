@@ -178,12 +178,22 @@ func (LUKSMark) Run(r *pipeline.Run) error {
 	return setDescriptionLine(r, domxml.IsLUKSMarker, marker)
 }
 
-const gdmConf = "/etc/gdm3/custom.conf"
+const (
+	gdmConf        = "/etc/gdm3/custom.conf"
+	displayManager = "/etc/systemd/system/display-manager.service"
+)
 
-// autologinOffProbe succeeds while automatic login is off, so the stock file
-// with the key commented out passes. GDM reads 1 as true. A guest without
-// the file, such as Ubuntu Server without GDM, logs nobody in by itself.
-const autologinOffProbe = `[ ! -f /etc/gdm3/custom.conf ] || ! grep -Eiq "^[[:space:]]*AutomaticLoginEnable[[:space:]]*=[[:space:]]*(true|1)[[:space:]]*$" /etc/gdm3/custom.conf`
+// autologinOffProbe succeeds while the guest logs nobody in by itself. With
+// GDM, custom.conf must be readable and turn neither automatic nor timed
+// login on, so the stock file with the keys commented out passes; GDM reads
+// 1 as true. Without the file it succeeds only where no display manager is
+// enabled, such as on Ubuntu Server: another login manager, or a directory
+// the user cannot read, can hide an automatic login.
+const autologinOffProbe = `if [ -f ` + gdmConf + ` ]; then [ -r ` + gdmConf + ` ] && ! grep -Eiq "^[[:space:]]*(AutomaticLoginEnable|TimedLoginEnable)[[:space:]]*=[[:space:]]*(true|1)[[:space:]]*$" ` + gdmConf + `; else [ ! -e ` + displayManager + ` ]; fi`
+
+// gdmProbe succeeds where GDM is installed: the autologin step keeps its
+// custom.conf aside and puts it back.
+const gdmProbe = `[ -f ` + gdmConf + ` ]`
 
 const autologinScript = `set -e
 cp -a "$2" "$2.werft"
@@ -216,8 +226,15 @@ func (a *Autologin) Check(r *pipeline.Run) error {
 func (a *Autologin) Run(r *pipeline.Run) error {
 	f, known := r.Families[r.Family]
 	if a.Prepare {
-		if known && f.Autologin != "" && !r.Probe(autologinOffProbe) {
-			return failure.New(failure.Conflict, "automatic login is on in %s; the base must keep it off so %s asks for a password (provision turns it on for its own run). Turn it off there (Settings, System, Users) and run werft prepare %s again", r.Domain, r.Domain+resetpoint.FullSuffix, r.Domain)
+		if !known || f.Autologin == "" {
+			return nil
+		}
+		off, err := guest.Holds(r.Shell.Run(r.Ctx, r.Addr, autologinOffProbe, nil, io.Discard, io.Discard))
+		if err != nil {
+			return failure.Wrap(failure.Failed, err, "could not check automatic login in %s", r.Domain)
+		}
+		if !off {
+			return failure.New(failure.Conflict, "automatic or timed login is on in %s, or a login manager other than GDM runs there; the base must keep it off so %s asks for a password (provision turns it on for its own run). Turn it off there (Settings, System, Users) and run werft prepare %s again", r.Domain, r.Domain+resetpoint.FullSuffix, r.Domain)
 		}
 		return nil
 	}
@@ -227,6 +244,13 @@ func (a *Autologin) Run(r *pipeline.Run) error {
 	if f.Autologin == "" {
 		r.Printf("%s logs its user in by itself", r.Family)
 		return nil
+	}
+	installed, err := guest.Holds(r.Shell.Run(r.Ctx, r.Addr, gdmProbe, nil, io.Discard, io.Discard))
+	if err != nil {
+		return failure.Wrap(failure.Failed, err, "could not look for GDM in %s", r.Domain)
+	}
+	if !installed {
+		return failure.New(failure.Unsupported, "%s has no %s, so GDM is not installed there, but the family %q sets autologin \"gdm\". Give this guest a family without autologin in config.toml, or leave out the autologin step", r.Domain, gdmConf, r.Family)
 	}
 	r.Printf("Logging %s in to %s automatically for the run", r.User, r.Domain)
 	a.domain = r.Domain

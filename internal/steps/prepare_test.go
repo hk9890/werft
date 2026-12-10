@@ -255,7 +255,7 @@ func TestPrepareRefusesAutologin(t *testing.T) {
 	w := freshWorld(t)
 	w.shell.fail["AutomaticLoginEnable"] = true
 	_, err := w.run(steps.Prepare(), false)
-	if !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "automatic login is on in testvm") {
+	if !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "automatic or timed login is on in testvm") {
 		t.Fatalf("err = %v", err)
 	}
 	if w.index("systemctl poweroff") >= 0 {
@@ -263,6 +263,16 @@ func TestPrepareRefusesAutologin(t *testing.T) {
 	}
 	if s, _ := w.fake.DomainState(vm); s != virt.StateRunning {
 		t.Errorf("testvm is %s", s)
+	}
+}
+
+// A dropped connection says nothing about automatic login.
+func TestPrepareDroppedAutologinProbeBlamesNoLogin(t *testing.T) {
+	w := freshWorld(t)
+	w.shell.drop["TimedLoginEnable"] = true
+	_, err := w.run(steps.Prepare(), false)
+	if err == nil || failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "could not check automatic login in testvm") {
+		t.Fatalf("err = %v, want a failed check and no conflict", err)
 	}
 }
 
