@@ -255,7 +255,7 @@ func TestPrepareRefusesAutologin(t *testing.T) {
 	w := freshWorld(t)
 	w.shell.fail["AutomaticLoginEnable"] = true
 	_, err := w.run(steps.Prepare(), false)
-	if !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "automatic or timed login is on in testvm") {
+	if !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "testvm can log its user in by itself") {
 		t.Fatalf("err = %v", err)
 	}
 	if w.index("systemctl poweroff") >= 0 {

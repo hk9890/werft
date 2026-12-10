@@ -183,16 +183,17 @@ const (
 	displayManager = "/etc/systemd/system/display-manager.service"
 )
 
-// autologinOffProbe succeeds while the guest logs nobody in by itself. With
-// GDM, custom.conf must be readable and turn neither automatic nor timed
-// login on, so the stock file with the keys commented out passes; GDM reads
-// 1 as true. Without the file it succeeds only where no display manager is
-// enabled, such as on Ubuntu Server: another login manager, or a directory
-// the user cannot read, can hide an automatic login.
-const autologinOffProbe = `if [ -f ` + gdmConf + ` ]; then [ -r ` + gdmConf + ` ] && ! grep -Eiq "^[[:space:]]*(AutomaticLoginEnable|TimedLoginEnable)[[:space:]]*=[[:space:]]*(true|1)[[:space:]]*$" ` + gdmConf + `; else [ ! -e ` + displayManager + ` ]; fi`
+// autologinOffProbe succeeds while no display manager logs the user in by
+// itself. With GDM, custom.conf must be readable and turn neither automatic
+// nor timed login on, so the stock file with the keys commented out passes;
+// GDM reads 1 as true; and the enabled display manager, if any, must be GDM.
+// Without the file it succeeds only where no display manager is enabled,
+// such as on Ubuntu Server: another login manager, or a directory the user
+// cannot read, can hide an automatic login.
+const autologinOffProbe = `if [ -f ` + gdmConf + ` ]; then [ -r ` + gdmConf + ` ] && ! grep -Eiq "^[[:space:]]*(AutomaticLoginEnable|TimedLoginEnable)[[:space:]]*=[[:space:]]*(true|1)[[:space:]]*$" ` + gdmConf + ` && { [ ! -e ` + displayManager + ` ] || readlink -f ` + displayManager + ` | grep -Eq "/gdm3?\.service$"; }; else [ ! -e ` + displayManager + ` ]; fi`
 
-// gdmProbe succeeds where GDM is installed: the autologin step keeps its
-// custom.conf aside and puts it back.
+// gdmProbe succeeds where custom.conf of GDM exists: the autologin step
+// keeps it aside and puts it back.
 const gdmProbe = `[ -f ` + gdmConf + ` ]`
 
 const autologinScript = `set -e
@@ -235,7 +236,7 @@ func (a *Autologin) Run(r *pipeline.Run) error {
 			return failure.Wrap(failure.Failed, err, "could not check automatic login in %s", r.Domain)
 		}
 		if !off {
-			return failure.New(failure.Conflict, "automatic or timed login is on in %s, or a login manager other than GDM runs there; the base must keep it off so %s asks for a password (provision turns it on for its own run). Turn it off there (Settings, System, Users) and run werft prepare %s again", r.Domain, r.Domain+resetpoint.FullSuffix, r.Domain)
+			return failure.New(failure.Conflict, "%s can log its user in by itself: GDM automatic or timed login is on in %s, that file is unreadable or missing while a display manager is enabled, or the enabled display manager is not GDM. The base must keep its login by password so %s asks for one (provision turns automatic login on for its own run). Turn off automatic and timed login in %s; for a display manager other than GDM, give the guest a family without autologin in config.toml. Then run werft prepare %s again", r.Domain, gdmConf, r.Domain+resetpoint.FullSuffix, gdmConf, r.Domain)
 		}
 		return nil
 	}
@@ -251,7 +252,7 @@ func (a *Autologin) Run(r *pipeline.Run) error {
 		return failure.Wrap(failure.Failed, err, "could not look for GDM in %s", r.Domain)
 	}
 	if !installed {
-		return failure.New(failure.Unsupported, "%s has no %s, so GDM is not installed there, but the family %q sets autologin \"gdm\". Give this guest a family without autologin in config.toml, or leave out the autologin step", r.Domain, gdmConf, r.Family)
+		return failure.New(failure.Unsupported, "%s has no %s, but the family %q sets autologin \"gdm\", so werft cannot log %s in to a desktop there. Give a guest without a GDM desktop a family of its own in config.toml", r.Domain, gdmConf, r.Family, r.User)
 	}
 	r.Printf("Logging %s in to %s automatically for the run", r.User, r.Domain)
 	a.domain = r.Domain

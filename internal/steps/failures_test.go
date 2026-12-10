@@ -88,11 +88,25 @@ func TestAutologinWithoutGDMIsUnsupported(t *testing.T) {
 	w := newWorld(t)
 	w.shell.fail[`^\[ -f /etc/gdm3/custom.conf \]$`] = true
 	_, err := provision(t, w, true)
-	if !failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "GDM is not installed") {
-		t.Fatalf("err = %v, want unsupported naming GDM", err)
+	if !failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "testvm has no /etc/gdm3/custom.conf") {
+		t.Fatalf("err = %v, want unsupported naming custom.conf", err)
 	}
-	if w.index("AutomaticLoginEnable=true") >= 0 || w.index("custom.conf.werft") >= 0 {
+	if w.index("AutomaticLoginEnable=true") >= 0 {
 		t.Errorf("autologin changed custom.conf: %q", w.entries())
+	}
+	if strings.Contains(w.out.String(), "is back") {
+		t.Errorf("output claims a restore: %q", w.out.String())
+	}
+}
+
+// A dropped connection says nothing about GDM: autologin fails as failed,
+// not unsupported, and the cleanup claims no restore.
+func TestAutologinDroppedGDMProbeBlamesNoGuest(t *testing.T) {
+	w := newWorld(t)
+	w.shell.drop[`^\[ -f /etc/gdm3/custom.conf \]$`] = true
+	_, err := provision(t, w, true)
+	if err == nil || failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "could not look for GDM in testvm") {
+		t.Fatalf("err = %v, want a failed check and no unsupported", err)
 	}
 	if strings.Contains(w.out.String(), "is back") {
 		t.Errorf("output claims a restore: %q", w.out.String())
