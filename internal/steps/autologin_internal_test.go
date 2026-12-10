@@ -11,6 +11,9 @@ import (
 // The prepare probe passes a guest without custom.conf, such as Ubuntu
 // Server, and the stock file, and fails only where automatic login is on.
 func TestAutologinOffProbe(t *testing.T) {
+	if n := strings.Count(autologinOffProbe, gdmConf); n != 2 {
+		t.Fatalf("the probe names %s %d times, want 2: the test would read the host's file", gdmConf, n)
+	}
 	for name, tt := range map[string]struct {
 		conf string
 		off  bool
