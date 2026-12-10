@@ -52,7 +52,7 @@ werft uses the first line of the item or entry.
 | `detect-guest` | | Detects the [guest family](configuration.md#guest-families) with the `detect` probes of `config.toml`, none when no probe matches, and records the systemd version |
 | `hostname` | | Sets the guest hostname to the VM name |
 | `luks-mark` | | Records whether the root disk is encrypted |
-| `autologin` | | Turns GDM autologin on until the cleanup, in a family with `autologin = "gdm"`. Does nothing in a family that logs its user in by itself, and fails with `unsupported` in a guest of no family |
+| `autologin` | | Turns GDM autologin on until the cleanup, in a family with `autologin = "gdm"`. Does nothing in a family that logs its user in by itself, and fails with `unsupported` in a guest of no family or without GDM |
 | `upload` | `files` | Empties the guest directory, and copies the werft helpers of `unlock-keyring` and `pinentry` and your files into it |
 | `wait-session` | | Waits for the `session` process of the family. Fails with `unsupported` in a guest of no family or of a family without `session` |
 | `unlock-keyring` | | Unlocks the default keyring with the guest password; needs `upload` |

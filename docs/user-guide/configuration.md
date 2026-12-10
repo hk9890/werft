@@ -49,7 +49,8 @@ autologin = "gdm"                                  # "gdm" or "": the guest logs
 - `session` is the process that shows that the user's desktop session runs. Without it,
   `wait-session` and `lease --desktop` fail with `unsupported`.
 - `autologin = "gdm"` makes the `autologin` step turn on GDM automatic login. Without it, the guest logs its user in by itself, and `autologin` does
-  nothing.
+  nothing. On a guest of the family without GDM, such as Ubuntu Server, `autologin` and
+  `lease --desktop` fail with `unsupported`.
 - A `[families.<name>]` table adds a family. A table with the name `ubuntu` replaces the built-in
   family.
 - A guest that matches no `detect` probe has no family: the steps with a `family` key skip, and

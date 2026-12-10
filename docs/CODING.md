@@ -44,7 +44,9 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   `internal/virttest/fake.go`. Code never runs `virsh`.
 - **Domain XML**: read and edit it with the pure functions of `internal/domxml` (libvirtxml).
 - **Guest**: reach it only through `guest.Shell` (`internal/guest/guest.go`). In a step, use
-  `r.Exec`, `r.Output` and `r.Root`. Pass a secret on stdin with `guest.Line`, never as an
+  `r.Exec`, `r.Output` and `r.Root`. For a quiet test whose exit status must stay apart from a
+  dropped connection, use `guest.Holds(r.Shell.Run(...))` (model: `Autologin.Run` in
+  `internal/steps/guest.go`); `r.Probe` gives false for both. Pass a secret on stdin with `guest.Line`, never as an
   argument.
 - **Errors**: create them with `failure.New` or `failure.Wrap` and a `failure.Kind`. `exitCodes`
   in `cmd/werft/cli.go` maps the kind to the exit code. A new kind needs an entry there and a row
