@@ -6,6 +6,112 @@ history readable from a checkout with no network.
 Each section is also the text of its release on the
 [GitHub Releases](https://github.com/hk9890/werft/releases) page.
 
+## v0.11.0
+
+- **Action required: werft has one built-in guest family, `ubuntu`. A
+  recipe step with `family = "omarchy"` loads only when config.toml has
+  a `[families.omarchy]` table.** Before, werft knew two fixed families,
+  `ubuntu` and `omarchy`, and needed no config for them. To keep Omarchy
+  guests working, add a `[families.omarchy]` table to config.toml with
+  `detect = "[ -d /usr/share/omarchy ]"` and `session = "Hyprland"`. Add
+  it after the upgrade: v0.10.0 refuses the unknown key `families`. A
+  `[families.<name>]` table adds a family. `detect` is required: a
+  shell test that werft runs in the guest, where exit 0 means this
+  family. `session` is the process of the desktop session; empty means
+  no desktop. With `autologin = "gdm"`, werft turns on GDM automatic
+  login; empty means that the guest logs its user in by itself. A table
+  named `ubuntu` replaces the built-in family. A guest that matches two
+  probes is an error (`usage`). When werft cannot log in to run the
+  probes, `detect-guest` and `seal` fail. An unknown family in a recipe
+  gives an error that names the known families. The `werft prepare`
+  message for a VM without an SSH server no longer gives the Omarchy
+  command: it tells you to install and start an OpenSSH server and to
+  allow port 22.
+- **Action required: `werft lease --desktop` fails at once with
+  `unsupported` (exit 9) on an image whose family has no desktop
+  session.** This includes the images that you sealed as `omarchy`
+  before this release, until config.toml has `[families.omarchy]` with
+  `session = "Hyprland"`. werft does not change the records of these
+  images. The built-in `ubuntu` family has a session. Before, `--desktop`
+  worked on every image recorded as `ubuntu` or `omarchy`.
+- **Action required: a guest that matches no `detect` probe has no
+  family.** Before, every guest that was not Omarchy counted as
+  `ubuntu`. Now `detect-guest` says that the VM matches no guest family,
+  and the steps with a `family` key skip. The `autologin` and
+  `wait-session` steps fail with `unsupported` (exit 9) and tell you to
+  add `[families.<name>]` to config.toml. `lease --desktop` on such an
+  image fails with `unsupported` too. `seal` records an empty family, so
+  `werft images --json` can show `"family": ""`. Headless use works: a
+  plain `lease`, and `provision` without desktop steps. If you used such
+  a guest as `ubuntu`, add a `[families.<name>]` table whose probe
+  matches it.
+- **Action required: a recipe with an `autologin` or `wait-session` step
+  needs a `detect-guest` step before it.** werft refuses the recipe with
+  `usage` before any step runs. `wait-session` waits for the `session`
+  process of the family. Before, these steps ran without `detect-guest`:
+  `wait-session` waited for gnome-shell, and `autologin` always changed
+  the GDM file.
+- **Action required: the `upload` step no longer copies
+  `wait-for-package-manager.sh` into the guest.** It copies the helpers
+  of `unlock-keyring` and `pinentry`, and your own files. A `run`
+  command that sources `./wait-for-package-manager.sh` fails. Before,
+  `upload` copied this script with the other werft helpers. Put your own
+  copy in the `files` list of the `upload` step, or wait with your own
+  command, as the
+  [example recipe](https://github.com/hk9890/werft/blob/v0.11.0/examples/recipe.toml)
+  does.
+- **Action required: `werft migrate` only converts the UEFI variables of
+  a shut-off VM from raw format to qcow2.** The VM keeps its current
+  state. werft no longer reads the reset points (labels) of the older
+  tool `vm`: `migrate` does not import them, `werft snapshots` does not
+  list them, and the RESET count of `werft list` does not count them.
+  werft no longer deletes the NVRAM copies that `vm` left in the pool.
+  `snapshots --json` has no `legacy` key, and `migrate --json` gives
+  `domain` and `nvram`. Before, `migrate` reverted a VM of `vm` to one of
+  its labels, kept it as a reset point, exported `clean-install` to the
+  pool and deleted the other labels. If a VM still has reset points of
+  `vm`, run `werft migrate` with v0.10.0 before the upgrade.
+- **Action required: an error in config.toml stops `werft prepare` and
+  `werft provision` with `usage` (exit 2), also with `--recipe`.**
+  Before, these commands did not read config.toml with `--recipe`, so a
+  broken config.toml did not stop them. Fix config.toml when they fail
+  with a config error.
+- **`werft provision` takes several build VMs in one run.** For example,
+  `werft provision ubuntu-26-04 ubuntu-24-04` runs the recipe on each VM,
+  one after the other, and keeps each result as `<name>-full`. Each VM
+  gets its own log. When a VM fails, werft continues with the next VM.
+  `--recipe` sets the recipe of every VM. One name works as before.
+  Before the first VM changes, the batch checks every VM, asks the
+  questions of every VM, and reads the secrets of every VM. It reads each
+  secret one time for the whole batch, keeps it in memory only, and
+  stores it nowhere. When werft asks for a secret at the terminal, you
+  type it two times, and werft fails when the two answers are different.
+  Without `--yes`, when a VM needs a question that the batch did not ask
+  at the start, for example because the VM started since then, that VM
+  fails with `conflict` and keeps its state. At the end, a table shows
+  each VM with its result (`ready`, `failed` or `not_run`), its time and
+  its log. With `--json`, the batch prints one document: `results`, a
+  list of `{build_vm, domain, log, result, seconds, error?}`, and `error`
+  when the batch failed. The exit code is that of the failed VMs when
+  they all have the same kind; else it is 1. Ctrl-C stops the batch after
+  the cleanup of the current VM; the VMs after it get `not_run`, and the
+  exit code is 1. `--key` works with one build VM only, and a name given
+  two times fails with `usage`. Shell completion completes more than one
+  name.
+- **Each step line of `werft provision` and `werft prepare` shows the
+  time of day after the step number, also in the provision log.** For
+  example: `[18/36] 14:03:12 usb-passthrough`. Before, a step line showed
+  only the step number and the step name.
+- **`user_key` in config.toml names your own private SSH key.** `prepare`
+  adds its `.pub` file to `~/.ssh/authorized_keys` in the build VM, and
+  the werft ssh_config offers it, so `ssh <vm>` works without werft. The
+  default is `~/.ssh/id_ed25519`. `user_key = ""` adds no key of your
+  own. `prepare` does not remove a key that it added before.
+- **The `luks-mark` step writes a line that starts with "werft:" in the
+  libvirt description of an encrypted VM.** Before, the line started
+  with "vm:". werft still reads the old line, so reset points and clones
+  that have it continue to work.
+
 ## v0.10.0
 
 - **`werft --json help` describes the agent surface.** Each command has
