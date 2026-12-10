@@ -196,9 +196,12 @@ const autologinOffProbe = `if [ -f ` + gdmConf + ` ]; then [ -r ` + gdmConf + ` 
 // keeps it aside and puts it back.
 const gdmProbe = `[ -f ` + gdmConf + ` ]`
 
+// autologinScript writes a new file in place of custom.conf, so a link
+// stays a link to its untouched target, and the restore puts the link back.
 const autologinScript = `set -e
 cp -a "$2" "$2.werft"
-printf "[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n" "$1" >"$2"
+printf "[daemon]\nAutomaticLoginEnable=true\nAutomaticLogin=%s\n" "$1" >"$2.new"
+mv -f "$2.new" "$2"
 systemctl restart gdm`
 
 const autologinRestore = `[ ! -e "$1.werft" ] || mv -f "$1.werft" "$1"`

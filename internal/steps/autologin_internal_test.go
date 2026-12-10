@@ -8,6 +8,41 @@ import (
 	"testing"
 )
 
+// A custom.conf that is a link to another file stays a link to the
+// untouched file after the autologin script and its restore, so the guest's
+// own setting comes back.
+func TestAutologinKeepsALinkedFile(t *testing.T) {
+	const restartGDM = "systemctl restart gdm"
+	if !strings.HasSuffix(autologinScript, restartGDM) {
+		t.Fatalf("the script does not end with %q: the test would restart GDM of the host", restartGDM)
+	}
+	dir := t.TempDir()
+	target, conf := filepath.Join(dir, "target.conf"), filepath.Join(dir, "custom.conf")
+	const own = "[daemon]\n# AutomaticLoginEnable = true\n"
+	if err := os.WriteFile(target, []byte(own), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, conf); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.TrimSuffix(autologinScript, restartGDM) + "true"
+	if out, err := exec.Command("sh", "-c", script, "sh", "tester", conf).CombinedOutput(); err != nil {
+		t.Fatalf("autologin script: %v\n%s", err, out)
+	}
+	if got, _ := os.ReadFile(conf); !strings.Contains(string(got), "AutomaticLogin=tester") {
+		t.Errorf("custom.conf during the run = %q", got)
+	}
+	if got, _ := os.ReadFile(target); string(got) != own {
+		t.Errorf("the linked file during the run = %q, want it untouched", got)
+	}
+	if out, err := exec.Command("sh", "-c", autologinRestore, "sh", conf).CombinedOutput(); err != nil {
+		t.Fatalf("restore: %v\n%s", err, out)
+	}
+	if dest, err := os.Readlink(conf); err != nil || dest != target {
+		t.Errorf("custom.conf after the restore: link to %q, %v; want a link to %s", dest, err, target)
+	}
+}
+
 // The prepare probe passes the stock custom.conf with GDM as the display
 // manager, and a guest without GDM or any other display manager, such as
 // Ubuntu Server. It fails where GDM logs the user in by itself, where it
