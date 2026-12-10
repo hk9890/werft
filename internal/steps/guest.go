@@ -181,9 +181,9 @@ func (LUKSMark) Run(r *pipeline.Run) error {
 const gdmConf = "/etc/gdm3/custom.conf"
 
 // autologinOffProbe succeeds while automatic login is off, so the stock file
-// with the key commented out passes. GDM reads 1 as true. The file must
-// exist: the autologin step keeps it aside and puts it back.
-const autologinOffProbe = `[ -f /etc/gdm3/custom.conf ] && ! grep -Eiq "^[[:space:]]*AutomaticLoginEnable[[:space:]]*=[[:space:]]*(true|1)[[:space:]]*$" /etc/gdm3/custom.conf`
+// with the key commented out passes. GDM reads 1 as true. A guest without
+// the file, such as Ubuntu Server without GDM, logs nobody in by itself.
+const autologinOffProbe = `[ ! -f /etc/gdm3/custom.conf ] || ! grep -Eiq "^[[:space:]]*AutomaticLoginEnable[[:space:]]*=[[:space:]]*(true|1)[[:space:]]*$" /etc/gdm3/custom.conf`
 
 const autologinScript = `set -e
 cp -a "$2" "$2.werft"
@@ -217,7 +217,7 @@ func (a *Autologin) Run(r *pipeline.Run) error {
 	f, known := r.Families[r.Family]
 	if a.Prepare {
 		if known && f.Autologin != "" && !r.Probe(autologinOffProbe) {
-			return failure.New(failure.Conflict, "automatic login is on in %s, or %s is missing; the base must keep it off so %s asks for a password (provision turns it on for its own run). Turn it off there (Settings, System, Users) and run werft prepare %s again", r.Domain, gdmConf, r.Domain+resetpoint.FullSuffix, r.Domain)
+			return failure.New(failure.Conflict, "automatic login is on in %s; the base must keep it off so %s asks for a password (provision turns it on for its own run). Turn it off there (Settings, System, Users) and run werft prepare %s again", r.Domain, r.Domain+resetpoint.FullSuffix, r.Domain)
 		}
 		return nil
 	}
