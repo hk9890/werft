@@ -208,8 +208,9 @@ const autologinRestore = `[ ! -e "$1.werft" ] || mv -f "$1.werft" "$1"`
 // logged in yet, so the restart costs nothing. The cleanup restarts
 // nothing, so a guest left running keeps its session. A family without
 // autologin logs its user in by itself, so the step does nothing there; a
-// guest without a family fails. With Prepare it only checks that GDM
-// automatic login is off: the base stays as a person gets it, and the clone
+// guest without a family, or without GDM, fails before it changes anything.
+// With Prepare it only checks that the guest logs nobody in by itself, as
+// autologinOffProbe says: the base stays as a person gets it, and the clone
 // must ask for a password.
 type Autologin struct {
 	Prepare bool
