@@ -71,14 +71,17 @@ func must(t *testing.T, err error) {
 // shell answers a login when up says so, and logs the ssh_config and
 // address of each.
 type shell struct {
-	up     bool
+	up bool
+	// said is what a failed login writes to stderr.
+	said   string
 	config string
 	logins []string
 }
 
-func (s *shell) Run(_ context.Context, addr guest.Addr, _ string, _ io.Reader, _, _ io.Writer) error {
+func (s *shell) Run(_ context.Context, addr guest.Addr, _ string, _ io.Reader, _, stderr io.Writer) error {
 	s.logins = append(s.logins, addr.String())
 	if !s.up {
+		_, _ = io.WriteString(stderr, s.said)
 		return errors.New("connection refused")
 	}
 	return nil
@@ -775,6 +778,36 @@ func TestStartOfARefusedPasswordNamesNoRemovedDomain(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "virt-viewer") {
 		t.Errorf("Start names the console of the removed domain: %v", err)
+	}
+}
+
+// TestStartOfARefusedKeyNamesNoDiskPassword: an sshd that refused the lease
+// key ran, so the disk opened, and the error does not blame the password.
+func TestStartOfARefusedKeyNamesNoDiskPassword(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{said: "tester@192.0.2.1: Permission denied (publickey).\n"})
+	e.H = screen{f}
+	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
+	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "Permission denied (publickey).") {
+		t.Fatalf("Start = %v, want a timeout with the ssh line", err)
+	}
+	if strings.Contains(err.Error(), "refused the typed password") {
+		t.Errorf("Start blames the disk password for a refused key: %v", err)
+	}
+}
+
+// TestStartOfAnotherSSHErrorKeepsTheDiskPassword: an ssh error that is no
+// refused key leaves the disk password as a cause, so the error names both.
+func TestStartOfAnotherSSHErrorKeepsTheDiskPassword(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{said: "ssh: connect to host 192.0.2.1 port 22: Connection timed out\n"})
+	e.H = screen{f}
+	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
+	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "refused the typed password") ||
+		!strings.Contains(err.Error(), "the last ssh try said: ssh: connect to host 192.0.2.1 port 22: Connection timed out") {
+		t.Errorf("Start = %v, want the disk password hint and the ssh line", err)
 	}
 }
 

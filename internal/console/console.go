@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"image"
+	"image/color"
 	"image/png"
 	"io"
 	"strings"
@@ -113,16 +114,17 @@ func (p Prompt) sleep(ctx context.Context) {
 	}
 }
 
-// WaitForPrompt returns once the console shows something other than black
-// and holds still: the prompt waits, the boot stages before it move on. A
+// WaitForPrompt returns once the console shows a picture (see Dark) that
+// holds still: the prompt waits, the boot stages before it move on. A
 // screenshot that matches either of the two before it counts as still, so a
 // blinking cursor cannot keep the prompt from settling. It returns ErrOpened
 // when p.Opened reports the disk open. It stops when ctx ends, as on SIGINT.
 func WaitForPrompt(ctx context.Context, h virt.Hypervisor, domain string, p Prompt) error {
 	var last, before [32]byte
 	still := 0
-	// lit keeps the verdict of blank per screen, so a still screen is
-	// decoded once, not on each of its screenshots.
+	// lit keeps per screen whether it decodes and is not Dark, so a still
+	// screen is decoded once, not on each of its screenshots. A screen that
+	// does not decode never counts as a prompt.
 	lit := map[[32]byte]bool{}
 	for shot, waited := 0, time.Duration(0); ; shot, waited = shot+1, waited+p.Interval {
 		if err := ctx.Err(); err != nil {
@@ -136,7 +138,8 @@ func WaitForPrompt(ctx context.Context, h virt.Hypervisor, domain string, p Prom
 		if _, err := h.Screenshot(domain, &buf); err == nil {
 			sum := sha256.Sum256(buf.Bytes())
 			if _, ok := lit[sum]; !ok {
-				lit[sum] = !blank(buf.Bytes())
+				dark, err := Dark(buf.Bytes())
+				lit[sum] = err == nil && !dark
 			}
 			if (sum == last || sum == before) && lit[sum] {
 				still++
@@ -172,22 +175,64 @@ func Type(h virt.Hypervisor, domain, s string) error {
 	return nil
 }
 
-// blank reports whether a PNG or PPM screenshot is all black. A screenshot
-// that does not decode counts as blank, so it never counts as a prompt.
-func blank(data []byte) bool {
+// Dark reports whether a PNG or PPM screenshot shows no picture: it is all
+// black, or it is a QEMU placeholder, the one centered gray line of text
+// that QEMU shows in place of a display the guest has turned off or not set
+// up yet, such as "Display output is not active.". It fails when data does
+// not decode.
+func Dark(data []byte) (bool, error) {
 	img, err := decode(data)
 	if err != nil {
-		return true
+		return false, err
 	}
 	b := img.Bounds()
+	lit := image.Rectangle{}
+	var ink color.RGBA64
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
-			if r, g, bl, _ := img.At(x, y).RGBA(); r|g|bl != 0 {
-				return false
+			r, g, bl, _ := img.At(x, y).RGBA()
+			if r|g|bl == 0 {
+				continue
 			}
+			c := color.RGBA64{uint16(r), uint16(g), uint16(bl), 0xffff}
+			if lit.Empty() {
+				ink = c
+			} else if c != ink {
+				return false, nil
+			}
+			lit = lit.Union(image.Rect(x, y, x+1, y+1))
 		}
 	}
-	return true
+	return lit.Empty() || ink == placeholderInk && placeholderLine(b, lit), nil
+}
+
+// placeholderInk is the gray of the QEMU placeholder text.
+var placeholderInk = color.RGBA64{0xaaaa, 0xaaaa, 0xaaaa, 0xffff}
+
+// placeholderLine reports whether lit, the bounds of the gray pixels in a
+// screen of bounds b, is where QEMU draws a placeholder: one line
+// of its 8x16 font, at least placeholderChars characters long, in the
+// middle of the screen.
+func placeholderLine(b, lit image.Rectangle) bool {
+	mid := func(lo, hi int) int { return (lo + hi) / 2 }
+	near := func(a, c int) bool { return a-c <= fontHeight && c-a <= fontHeight }
+	return lit.Dy() >= fontHeight/2 && lit.Dy() <= fontHeight && lit.Dx() >= placeholderChars*fontWidth &&
+		near(mid(lit.Min.X, lit.Max.X), mid(b.Min.X, b.Max.X)) && near(mid(lit.Min.Y, lit.Max.Y), mid(b.Min.Y, b.Max.Y))
+}
+
+// fontWidth and fontHeight are the cell of the QEMU placeholder font. A
+// placeholder line is at least placeholderChars wide: the QEMU texts have
+// about 30 characters, a lone cursor or dot one.
+const (
+	fontWidth        = 8
+	fontHeight       = 16
+	placeholderChars = 16
+)
+
+// Wake presses Left Shift, as a person does to wake a blanked screen; the key
+// types nothing.
+func Wake(h virt.Hypervisor, domain string) error {
+	return h.SendKey(domain, []uint32{keyLeftShift})
 }
 
 func decode(data []byte) (image.Image, error) {

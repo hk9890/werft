@@ -1,10 +1,15 @@
 package lease_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -14,14 +19,30 @@ import (
 	"github.com/hk9890/werft/internal/virttest"
 )
 
+// picture is a PNG of a black screen with one lit pixel, or none.
+func picture(t *testing.T, lit bool) []byte {
+	t.Helper()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	for i := 3; i < len(img.Pix); i += 4 {
+		img.Pix[i] = 0xff
+	}
+	if lit {
+		img.Set(3, 3, color.White)
+	}
+	var buf bytes.Buffer
+	must(t, png.Encode(&buf, img))
+	return buf.Bytes()
+}
+
 // failBoot starts a lease whose SSH wait times out while its domain shows a
-// screen. It returns the evidence directory and the error of the start.
+// picture. It returns the evidence directory and the error of the start.
 // prepare, when set, can change the environment before the start.
 func failBoot(t *testing.T, f *virttest.Fake, prepare func(e *lease.Env)) (string, error) {
 	t.Helper()
 	defer lease.SetNewID("abc123")()
 	e := env(t, f, &shell{up: false})
-	e.Sleep = func(time.Duration) { f.SetScreenshot("werft-vm-plain-abc123", "image/png", []byte("\x89PNG screen")) }
+	screen := picture(t, true)
+	e.Sleep = func(time.Duration) { f.SetScreenshot("werft-vm-plain-abc123", "image/png", screen) }
 	if prepare != nil {
 		prepare(&e)
 	}
@@ -41,8 +62,11 @@ func TestStartSavesTheScreenOfAFailedBoot(t *testing.T) {
 	if !strings.Contains(err.Error(), "its last screen is in "+path) {
 		t.Errorf("the error does not name %s: %v", path, err)
 	}
-	if data, rerr := os.ReadFile(path); rerr != nil || string(data) != "\x89PNG screen" {
+	if data, rerr := os.ReadFile(path); rerr != nil || !bytes.Equal(data, picture(t, true)) {
 		t.Errorf("evidence file = %q, %v", data, rerr)
+	}
+	if strings.Contains(err.Error(), "no picture") {
+		t.Errorf("a screen with a picture is called dark: %v", err)
 	}
 	if domains, _ := f.Domains(); len(domains) != 0 {
 		t.Errorf("domains left: %v", domains)
@@ -140,13 +164,16 @@ func TestStartNamesTheScreenInUTC(t *testing.T) {
 // .bin, so no viewer takes it for a PNG.
 func TestStartSavesAnUnknownImageAsBin(t *testing.T) {
 	f := world(t)
-	dir, _ := failBoot(t, f, func(e *lease.Env) {
+	dir, err := failBoot(t, f, func(e *lease.Env) {
 		e.Sleep = func(time.Duration) {
 			f.SetScreenshot("werft-vm-plain-abc123", "application/octet-stream", []byte("raw"))
 		}
 	})
 	if _, err := os.Stat(filepath.Join(dir, "20261103-100000-werft-vm-plain-abc123.bin")); err != nil {
 		t.Errorf("no .bin screen: %v", err)
+	}
+	if strings.Contains(err.Error(), "no picture") {
+		t.Errorf("a screen of an unknown type is called dark: %v", err)
 	}
 }
 
@@ -158,7 +185,7 @@ func TestStartSavesNoScreenAfterACancel(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		e.Ctx = ctx
 		e.Sleep = func(time.Duration) {
-			f.SetScreenshot("werft-vm-plain-abc123", "image/png", []byte("\x89PNG screen"))
+			f.SetScreenshot("werft-vm-plain-abc123", "image/png", picture(t, true))
 			cancel()
 		}
 	})
@@ -170,5 +197,116 @@ func TestStartSavesNoScreenAfterACancel(t *testing.T) {
 	}
 	if domains, _ := f.Domains(); len(domains) != 0 {
 		t.Errorf("domains left: %v", domains)
+	}
+}
+
+// TestStartWakesTheDisplayBeforeTheScreenshot: the start presses the wake
+// key and pauses before it takes the screen, as a login screen turns its
+// display off after its idle delay.
+func TestStartWakesTheDisplayBeforeTheScreenshot(t *testing.T) {
+	f := world(t)
+	var pauses []pause
+	_, err := failBoot(t, f, recordPauses(f, &pauses))
+	if !failure.Is(err, failure.Timeout) {
+		t.Fatalf("Start = %v, want kind timeout", err)
+	}
+	calls := f.Calls()
+	wake := slices.Index(calls, "SendKey werft-vm-plain-abc123")
+	shot := slices.Index(calls, "Screenshot werft-vm-plain-abc123")
+	if wake < 0 || shot < wake || !slices.Contains(pausesBetween(pauses, wake, shot), lease.WakePause) {
+		t.Errorf("want the wake key, WakePause, then the screenshot: calls %v, pauses %v", calls, pauses)
+	}
+}
+
+// pause is one sleep of a lease and the count of libvirt calls before it.
+type pause struct {
+	calls int
+	d     time.Duration
+}
+
+// recordPauses makes the sleep of a lease record each pause in pauses.
+func recordPauses(f *virttest.Fake, pauses *[]pause) func(e *lease.Env) {
+	return func(e *lease.Env) {
+		sleep := e.Sleep
+		e.Sleep = func(d time.Duration) { *pauses = append(*pauses, pause{len(f.Calls()), d}); sleep(d) }
+	}
+}
+
+// pausesBetween is the length of each pause after the libvirt call at index
+// from and before the one at index to.
+func pausesBetween(pauses []pause, from, to int) []time.Duration {
+	var ds []time.Duration
+	for _, p := range pauses {
+		if p.calls > from && p.calls <= to {
+			ds = append(ds, p.d)
+		}
+	}
+	return ds
+}
+
+// TestStartSavesTheScreenWhenTheWakeKeyFails: a failed key press does not
+// cost the screen.
+func TestStartSavesTheScreenWhenTheWakeKeyFails(t *testing.T) {
+	f := world(t)
+	f.FailOn("SendKey", failure.New(failure.Failed, "injected key"))
+	var pauses []pause
+	dir, err := failBoot(t, f, recordPauses(f, &pauses))
+	path := filepath.Join(dir, "20261103-100000-werft-vm-plain-abc123.png")
+	if _, serr := os.Stat(path); serr != nil || !strings.Contains(err.Error(), "its last screen is in "+path) {
+		t.Errorf("no screen after a failed wake key: %v; %v", serr, err)
+	}
+	calls := f.Calls()
+	wake := slices.Index(calls, "SendKey werft-vm-plain-abc123")
+	shot := slices.Index(calls, "Screenshot werft-vm-plain-abc123")
+	if between := pausesBetween(pauses, wake, shot); len(between) > 0 {
+		t.Errorf("Start pauses %v after a wake key that failed", between)
+	}
+}
+
+// TestStartSaysTheScreenIsDark: a screen that stays black after the wake
+// key is saved, and the error says it shows no picture.
+func TestStartSaysTheScreenIsDark(t *testing.T) {
+	f := world(t)
+	dir, err := failBoot(t, f, func(e *lease.Env) {
+		black := picture(t, false)
+		e.Sleep = func(time.Duration) { f.SetScreenshot("werft-vm-plain-abc123", "image/png", black) }
+	})
+	path := filepath.Join(dir, "20261103-100000-werft-vm-plain-abc123.png")
+	if !strings.Contains(err.Error(), "its last screen is in "+path+", and it shows no picture") {
+		t.Errorf("Start = %v, want the dark screen named", err)
+	}
+}
+
+// TestStartCallsABrokenScreenNotDark: a PNG that does not decode is saved,
+// and the error does not say that the display was off.
+func TestStartCallsABrokenScreenNotDark(t *testing.T) {
+	f := world(t)
+	_, err := failBoot(t, f, func(e *lease.Env) {
+		e.Sleep = func(time.Duration) { f.SetScreenshot("werft-vm-plain-abc123", "image/png", []byte("\x89PNG cut")) }
+	})
+	if !strings.Contains(err.Error(), "its last screen is in ") || strings.Contains(err.Error(), "no picture") {
+		t.Errorf("Start = %v, want the screen named and not called dark", err)
+	}
+}
+
+// TestStartNamesWhatSSHSaid: an SSH wait that times out gives the last line
+// that the last ssh try wrote to stderr, which names why the login failed.
+func TestStartNamesWhatSSHSaid(t *testing.T) {
+	f := world(t)
+	defer lease.SetNewID("abc123")()
+	e := env(t, f, &shell{said: "Warning: an earlier line\nPermission denied (publickey).\n"})
+	_, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
+	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "within 5m0s; the last ssh try said: Permission denied (publickey).") {
+		t.Errorf("Start = %v, want kind timeout and the last ssh line", err)
+	}
+}
+
+// TestStartSaysNothingForASilentSSH: a timeout without ssh output keeps the
+// plain timeout error.
+func TestStartSaysNothingForASilentSSH(t *testing.T) {
+	f := world(t)
+	_, err := failBoot(t, f, nil)
+	if !failure.Is(err, failure.Timeout) || strings.Contains(err.Error(), "ssh try said") {
+		t.Errorf("Start = %v, want kind timeout without an ssh line", err)
 	}
 }

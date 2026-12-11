@@ -3,6 +3,7 @@
 package lease
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -112,8 +113,10 @@ type Env struct {
 	Secrets  secret.Store
 	Terminal secret.Terminal
 	Now      func() time.Time
-	Sleep    func(time.Duration)
-	Out      io.Writer
+	// Sleep pauses, and must not be nil: a failed boot waits with it before
+	// it saves its last screen.
+	Sleep func(time.Duration)
+	Out   io.Writer
 }
 
 func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, format+"\n", args...) }
@@ -236,10 +239,17 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	}
 	e.printf("Waiting up to %v for SSH at %s", BootTimeout, addr)
 	shell := e.Shell(l.SSHConfig)
+	var said string
 	err = r.PollLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() bool {
-		return shell.Run(r.Ctx, guest.Addr{User: l.User, Host: l.ID}, "true", nil, io.Discard, io.Discard) == nil
+		var stderr bytes.Buffer
+		ok := shell.Run(r.Ctx, guest.Addr{User: l.User, Host: l.ID}, "true", nil, io.Discard, &stderr) == nil
+		said = lastLine(stderr.String())
+		return ok
 	})
-	if rec.LUKS && failure.Is(err, failure.Timeout) {
+	if failure.Is(err, failure.Timeout) && said != "" {
+		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
+	}
+	if rec.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
 		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", rec.Image)
 	}
 	if err != nil || !o.Desktop {
@@ -523,6 +533,15 @@ func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error)
 		return ip != ""
 	})
 	return ip, err
+}
+
+// lastLine is the last line of s that is not blank, without its spaces. The
+// last line of ssh's stderr names why a login failed, such as
+// "Permission denied (publickey)."; LogLevel ERROR of the lease ssh_config
+// keeps the lines before it few.
+func lastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 // abandon releases a lease whose start failed, and keeps the kind of cause.
