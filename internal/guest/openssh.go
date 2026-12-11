@@ -173,5 +173,8 @@ func EnsureKey(path string) error {
 }
 
 // configArg is path as one argument of an ssh_config line: in double quotes,
-// with % doubled, because ssh expands % tokens in IdentityFile.
-func configArg(path string) string { return `"` + strings.ReplaceAll(path, "%", "%%") + `"` }
+// with \ and " escaped, because ssh reads them as escape and quote, and with
+// % doubled, because ssh expands % tokens in IdentityFile.
+func configArg(path string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(path) + `"`
+}

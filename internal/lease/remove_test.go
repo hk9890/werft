@@ -137,6 +137,29 @@ func otherLease(t *testing.T, f *virttest.Fake, overlay bool) {
 	must(t, f.StartDomain("werft-vm-plain-abc123"))
 }
 
+// TestStartBeforeItsDefineNamesNoRelease: before the define, werft release
+// of the ID can find another lease's domain, so the error names the lease
+// directory that is left.
+func TestStartBeforeItsDefineNamesNoRelease(t *testing.T) {
+	defer lease.SetNewID("abc123")()
+	f := world(t)
+	otherLease(t, f, true)
+	e := env(t, f, &shell{up: true})
+	newKey := e.NewKey
+	e.NewKey = func(path string) error {
+		if err := newKey(path); err != nil {
+			return err
+		}
+		return os.Chmod(e.Dir.Leases(), 0o500)
+	}
+	t.Cleanup(func() { _ = os.Chmod(e.Dir.Leases(), 0o700) })
+	_, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
+	if !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "remove the lease directory "+e.Dir.Lease("abc123")) ||
+		strings.Contains(err.Error(), "werft release") {
+		t.Errorf("Start = %v, want the lease directory named, and no werft release", err)
+	}
+}
+
 // TestStartLeavesAnotherLeaseOfItsName: a lease of another state directory
 // can draw the same ID. A failed start removes only what it made.
 func TestStartLeavesAnotherLeaseOfItsName(t *testing.T) {

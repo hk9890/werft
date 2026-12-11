@@ -209,13 +209,20 @@ func (f *Fake) SetPoolCapacity(name string, capacity uint64) {
 	}
 }
 
-// RebootHost stops every pool that libvirt does not start at boot, as a
-// host reboot leaves it.
+// RebootHost leaves the host as a reboot does: every domain shut off, every
+// transient domain gone, and only the pools with autostart active.
 func (f *Fake) RebootHost() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	for name, d := range f.domains {
+		if d.transient {
+			delete(f.domains, name)
+			continue
+		}
+		d.state, d.liveXML = virt.StateShutOff, ""
+	}
 	for _, p := range f.pools {
-		p.active = p.active && p.autostart
+		p.active = p.autostart
 	}
 }
 

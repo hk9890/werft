@@ -541,6 +541,9 @@ func abandon(e Env, l Lease, note string, cause error) error {
 			return failure.Wrap(failure.KindOf(cause), cause, "%s did not start%s; delete its overlay with virsh -c qemu:///system vol-delete --pool %s %s: %v", l.Domain, note, left.pool, left.volume, err)
 		}
 	}
+	if err != nil && !l.defined {
+		return failure.Wrap(failure.KindOf(cause), cause, "%s did not start%s; remove the lease directory %s by hand: %v", l.Domain, note, e.Dir.Lease(l.ID), err)
+	}
 	if err != nil {
 		return failure.Wrap(failure.KindOf(cause), cause, "%s did not start%s; remove what is left with werft release %s: %v", l.Domain, note, l.ID, err)
 	}
@@ -743,7 +746,7 @@ func overlayOf(h virt.Hypervisor, name string) (pool, volume string, err error) 
 			return "", "", err
 		}
 		if err := virt.ActivatePool(h, covering); err != nil {
-			return "", "", err
+			return "", "", failure.Wrap(failure.KindOf(err), err, "pool %s holds the overlay of %s and does not start; start it with virsh -c qemu:///system pool-start %s, then release again", covering, name, covering)
 		}
 		pool, volume, err = h.VolumeByPath(disk.Source)
 		if failure.Is(err, failure.NotFound) {

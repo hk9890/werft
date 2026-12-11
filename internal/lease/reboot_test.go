@@ -2,6 +2,7 @@ package lease_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/hk9890/werft/internal/failure"
@@ -63,8 +64,8 @@ func TestReleaseKeepsTheLeaseWhenThePoolDoesNotStart(t *testing.T) {
 	must(t, err)
 	f.RebootHost()
 	f.FailOn("StartPool", failure.New(failure.Failed, "injected"))
-	if _, err := lease.Release(f, e.Dir, "werft-", l.ID); err == nil {
-		t.Fatal("Release with a pool that does not start succeeded")
+	if _, err := lease.Release(f, e.Dir, "werft-", l.ID); err == nil || !strings.Contains(err.Error(), "virsh -c qemu:///system pool-start werft") {
+		t.Fatalf("Release with a pool that does not start = %v, want the command that starts it", err)
 	}
 	if _, err := f.Domain(l.Domain); err != nil {
 		t.Errorf("Release undefined %s: %v", l.Domain, err)

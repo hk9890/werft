@@ -42,7 +42,11 @@ What a run creates:
 - The storage pool `werft-test` in `/var/lib/libvirt/images/werft-test/`. It stays, with the uploaded
   base image, so the next run skips the upload. The base volume has the name of the image file.
   `~/.cache/werft/base-image.lock` lets one run at a time upload it, and a marker file next to the
-  lock records a finished upload; without the marker, the next run uploads again.
+  lock records a finished upload; without the marker, the next run uploads again. A run that
+  creates the pool sets libvirt to start it when the host boots.
+- `TestInactivePoolHidesItsVolumes` makes the pool `werft-test-pool-reboot` in
+  `/var/lib/libvirt/images/werft-test-pool-reboot/`, stops it, and removes it with its directory.
+  The next run removes a pool that a killed run left.
 - Each test makes domains and volumes named `werft-test-<track>-*` in pool `werft-test` and removes
   them. List them with the `werft-test-` expression in [OVERVIEW.md](OVERVIEW.md#finding-things).
 
