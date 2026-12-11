@@ -205,23 +205,43 @@ func TestStartSavesNoScreenAfterACancel(t *testing.T) {
 // display off after its idle delay.
 func TestStartWakesTheDisplayBeforeTheScreenshot(t *testing.T) {
 	f := world(t)
-	var pauses []time.Duration
-	_, err := failBoot(t, f, func(e *lease.Env) {
-		sleep := e.Sleep
-		e.Sleep = func(d time.Duration) { pauses = append(pauses, d); sleep(d) }
-	})
+	var pauses []pause
+	_, err := failBoot(t, f, recordPauses(f, &pauses))
 	if !failure.Is(err, failure.Timeout) {
 		t.Fatalf("Start = %v, want kind timeout", err)
 	}
 	calls := f.Calls()
 	wake := slices.Index(calls, "SendKey werft-vm-plain-abc123")
 	shot := slices.Index(calls, "Screenshot werft-vm-plain-abc123")
-	if wake < 0 || shot < wake {
-		t.Errorf("no wake key before the screenshot: %v", calls)
+	if wake < 0 || shot < wake || !slices.Contains(pausesBetween(pauses, wake, shot), lease.WakePause) {
+		t.Errorf("want the wake key, WakePause, then the screenshot: calls %v, pauses %v", calls, pauses)
 	}
-	if len(pauses) == 0 || pauses[len(pauses)-1] != lease.WakePause {
-		t.Errorf("pauses = %v, want WakePause last", pauses)
+}
+
+// pause is one sleep of a lease and the count of libvirt calls before it.
+type pause struct {
+	calls int
+	d     time.Duration
+}
+
+// recordPauses makes the sleep of a lease record each pause in pauses.
+func recordPauses(f *virttest.Fake, pauses *[]pause) func(e *lease.Env) {
+	return func(e *lease.Env) {
+		sleep := e.Sleep
+		e.Sleep = func(d time.Duration) { *pauses = append(*pauses, pause{len(f.Calls()), d}); sleep(d) }
 	}
+}
+
+// pausesBetween is the length of each pause after the libvirt call at index
+// from and before the one at index to.
+func pausesBetween(pauses []pause, from, to int) []time.Duration {
+	var ds []time.Duration
+	for _, p := range pauses {
+		if p.calls > from && p.calls <= to {
+			ds = append(ds, p.d)
+		}
+	}
+	return ds
 }
 
 // TestStartSavesTheScreenWhenTheWakeKeyFails: a failed key press does not
@@ -229,10 +249,17 @@ func TestStartWakesTheDisplayBeforeTheScreenshot(t *testing.T) {
 func TestStartSavesTheScreenWhenTheWakeKeyFails(t *testing.T) {
 	f := world(t)
 	f.FailOn("SendKey", failure.New(failure.Failed, "injected key"))
-	dir, err := failBoot(t, f, nil)
+	var pauses []pause
+	dir, err := failBoot(t, f, recordPauses(f, &pauses))
 	path := filepath.Join(dir, "20261103-100000-werft-vm-plain-abc123.png")
 	if _, serr := os.Stat(path); serr != nil || !strings.Contains(err.Error(), "its last screen is in "+path) {
 		t.Errorf("no screen after a failed wake key: %v; %v", serr, err)
+	}
+	calls := f.Calls()
+	wake := slices.Index(calls, "SendKey werft-vm-plain-abc123")
+	shot := slices.Index(calls, "Screenshot werft-vm-plain-abc123")
+	if between := pausesBetween(pauses, wake, shot); len(between) > 0 {
+		t.Errorf("Start pauses %v after a wake key that failed", between)
 	}
 }
 

@@ -796,6 +796,20 @@ func TestStartOfARefusedKeyNamesNoDiskPassword(t *testing.T) {
 	}
 }
 
+// TestStartOfAnotherSSHErrorKeepsTheDiskPassword: an ssh error that is no
+// refused key leaves the disk password as a cause, so the error names both.
+func TestStartOfAnotherSSHErrorKeepsTheDiskPassword(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{said: "ssh: connect to host 192.0.2.1 port 22: Connection timed out\n"})
+	e.H = screen{f}
+	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
+	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "refused the typed password") ||
+		!strings.Contains(err.Error(), "the last ssh try said: ssh: connect to host 192.0.2.1 port 22: Connection timed out") {
+		t.Errorf("Start = %v, want the disk password hint and the ssh line", err)
+	}
+}
+
 // TestStartOfAPlainImageTypesNothing: an image without the LUKS marker
 // reads no secret.
 func TestStartOfAPlainImageTypesNothing(t *testing.T) {

@@ -110,8 +110,10 @@ type Env struct {
 	Secrets  secret.Store
 	Terminal secret.Terminal
 	Now      func() time.Time
-	Sleep    func(time.Duration)
-	Out      io.Writer
+	// Sleep pauses, and must not be nil: a failed boot waits with it before
+	// it saves its last screen.
+	Sleep func(time.Duration)
+	Out   io.Writer
 }
 
 func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, format+"\n", args...) }

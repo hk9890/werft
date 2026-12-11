@@ -40,10 +40,11 @@ func evidence(e Env, domain string) string {
 // first, so the names sort by age. The prune never removes the new file.
 // dark is console.Dark of a screen of a known image type that decodes.
 //
-// A boot wait lasts minutes, longer than the idle delay after which a login
-// screen turns its display off, 300 s in GNOME; QEMU then shows a
-// placeholder. So saveScreen first presses the wake key. A failed key press
-// leaves the screen as it is, and the screenshot still goes ahead.
+// The boot waits (the disk prompt, DHCP, SSH) can last longer than the idle
+// delay after which a login screen turns its display off, 300 s in GNOME;
+// QEMU then shows a placeholder. So saveScreen first presses the wake key.
+// A failed key press leaves the screen as it is, and the screenshot still
+// goes ahead.
 func saveScreen(e Env, domain string) (path string, dark bool, err error) {
 	if console.Wake(e.H, domain) == nil {
 		e.Sleep(WakePause)
