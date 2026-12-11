@@ -70,14 +70,17 @@ func must(t *testing.T, err error) {
 // shell answers a login when up says so, and logs the ssh_config and
 // address of each.
 type shell struct {
-	up     bool
+	up bool
+	// said is what a failed login writes to stderr.
+	said   string
 	config string
 	logins []string
 }
 
-func (s *shell) Run(_ context.Context, addr guest.Addr, _ string, _ io.Reader, _, _ io.Writer) error {
+func (s *shell) Run(_ context.Context, addr guest.Addr, _ string, _ io.Reader, _, stderr io.Writer) error {
 	s.logins = append(s.logins, addr.String())
 	if !s.up {
+		_, _ = io.WriteString(stderr, s.said)
 		return errors.New("connection refused")
 	}
 	return nil
