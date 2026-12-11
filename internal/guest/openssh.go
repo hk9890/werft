@@ -130,7 +130,7 @@ func WriteHostConfig(path, alias string, addr Addr, key string) error {
 	} else {
 		fmt.Fprintf(&b, "  ServerAliveInterval %d\n  ServerAliveCountMax %d\n", serverAliveInterval, serverAliveCountMax)
 	}
-	fmt.Fprintf(&b, "  IdentityFile %s\n", key)
+	fmt.Fprintf(&b, "  IdentityFile %s\n", configArg(key))
 	b.WriteString("  IdentitiesOnly yes\n")
 	b.WriteString("  BatchMode yes\n")
 	b.WriteString("  ConnectTimeout 5\n")

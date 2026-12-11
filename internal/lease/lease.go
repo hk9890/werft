@@ -76,6 +76,9 @@ type Lease struct {
 	Expiry    time.Time `json:"expiry"`
 
 	pool, overlay string
+	// defined says this lease defined its domain: before that, a domain
+	// of its name is another lease's.
+	defined bool
 	// state is the state directory of the lease: only a werft run with that
 	// state directory lists, extends and reaps it.
 	state string
@@ -304,8 +307,14 @@ func unlockHint(spec secret.Spec) string {
 }
 
 // reserve makes the lease directory with its key pair, the overlay, and the
-// domain, under the global lock. The defined domain reserves the name.
+// domain, under the global lock. The defined domain reserves the name. It
+// starts the stock pool when a host reboot left it inactive. A failed
+// reserve removes only what it made: until its define succeeds, a domain of
+// the lease name is another lease's.
 func reserve(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) (Lease, error) {
+	if err := virt.ActivatePool(e.H, rec.Pool); err != nil {
+		return Lease{}, err
+	}
 	stockDisk, err := e.H.VolumePath(rec.Pool, rec.Disk)
 	if err != nil {
 		return Lease{}, err
@@ -338,7 +347,7 @@ func reserve(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) (Lease
 		Key: filepath.Join(dir, "id_ed25519"), SSHConfig: filepath.Join(dir, "ssh_config"),
 		Created: now, Expiry: now.Add(o.Lifetime), pool: rec.Pool, state: string(e.Dir),
 	}
-	l.SSH = "ssh -F " + l.SSHConfig + " " + id
+	l.SSH = sshCommand(l.SSHConfig, id)
 	if err := os.MkdirAll(e.Dir.Leases(), 0o700); err != nil {
 		return Lease{}, failure.Wrap(failure.Failed, err, "create %s", e.Dir.Leases())
 	}
@@ -383,8 +392,21 @@ func reserve(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) (Lease
 	if _, err := e.H.DefineDomain(text); err != nil {
 		return fail(err)
 	}
+	l.defined = true
 	return l, nil
 }
+
+// sshCommand is the shell command that logs in to the lease id with the
+// ssh_config at config. A path with a character the shell reads gets
+// single quotes.
+func sshCommand(config, id string) string {
+	if !shellSafe.MatchString(config) {
+		config = "'" + strings.ReplaceAll(config, "'", `'\''`) + "'"
+	}
+	return "ssh -F " + config + " " + id
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)
 
 // stillThere fails with not_found when the images.toml at catalog has no
 // record name any more. The caller holds the global lock, so werft images
@@ -508,10 +530,14 @@ func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error)
 // werft release finds a lease only through its domain, so an overlay left
 // without a domain gets the command that deletes it.
 func abandon(e Env, l Lease, note string, cause error) error {
-	err := remove(e.H, l.Domain, l.pool, l.overlay, e.Dir.Lease(l.ID))
+	domain := ""
+	if l.defined {
+		domain = l.Domain
+	}
+	err := remove(e.H, domain, l.pool, l.overlay, e.Dir.Lease(l.ID))
 	var left *overlayError
 	if errors.As(err, &left) {
-		if _, derr := e.H.Domain(l.Domain); failure.Is(derr, failure.NotFound) {
+		if _, derr := e.H.Domain(l.Domain); !l.defined || failure.Is(derr, failure.NotFound) {
 			return failure.Wrap(failure.KindOf(cause), cause, "%s did not start%s; delete its overlay with virsh -c qemu:///system vol-delete --pool %s %s: %v", l.Domain, note, left.pool, left.volume, err)
 		}
 	}
@@ -690,6 +716,11 @@ func find(h virt.Hypervisor, prefix, id string) (string, error) {
 }
 
 // overlayOf is the pool and volume of the one disk of the lease domain.
+// libvirt finds a volume by its path only in an active pool, and the domain
+// is the only record of its overlay. So when no active pool lists the disk,
+// overlayOf starts the pool that covers its directory and looks again. The
+// disk has no volume only when no pool covers its directory, or when the
+// active pool does not list it.
 func overlayOf(h virt.Hypervisor, name string) (pool, volume string, err error) {
 	text, err := h.DomainXML(name, true)
 	if err != nil {
@@ -704,6 +735,17 @@ func overlayOf(h virt.Hypervisor, name string) (pool, volume string, err error) 
 			continue
 		}
 		pool, volume, err = h.VolumeByPath(disk.Source)
+		if !failure.Is(err, failure.NotFound) {
+			return pool, volume, err
+		}
+		covering, err := virt.PoolAt(h, filepath.Dir(disk.Source))
+		if err != nil || covering == "" {
+			return "", "", err
+		}
+		if err := virt.ActivatePool(h, covering); err != nil {
+			return "", "", err
+		}
+		pool, volume, err = h.VolumeByPath(disk.Source)
 		if failure.Is(err, failure.NotFound) {
 			return "", "", nil
 		}
@@ -713,16 +755,19 @@ func overlayOf(h virt.Hypervisor, name string) (pool, volume string, err error) 
 }
 
 // remove destroys the domain, deletes the overlay, undefines the domain
-// with its NVRAM, and removes the lease directory. The domain is the only
-// way to find the overlay again, so when the overlay delete fails, remove
-// keeps the domain and the directory, and a second release tries again.
-// Else it tries every step and names those that failed.
+// with its NVRAM, and removes the lease directory. When the destroy fails,
+// the VM can still run: remove changes nothing more, because undefine makes
+// a running domain transient, which has no lease metadata, and no werft
+// command finds it again. The domain is the only way to find the overlay
+// again, so when the overlay delete fails, remove keeps the domain and the
+// directory. In both cases a second release tries again. Else it tries
+// every step and names those that failed.
 func remove(h virt.Hypervisor, name, pool, overlay, dir string) error {
 	var errs []error
 	gone := func(err error) bool { return err == nil || failure.Is(err, failure.NotFound) }
 	if name != "" {
 		if err := h.DestroyDomain(name); !gone(err) && !failure.Is(err, failure.Conflict) {
-			errs = append(errs, fmt.Errorf("destroy %s: %w", name, err))
+			return fmt.Errorf("destroy %s: %w", name, err)
 		}
 	}
 	if overlay != "" {

@@ -102,6 +102,21 @@ func TestPrune(t *testing.T) {
 	}
 }
 
+// TestPruneAfterHostRebootStartsThePool: libvirt lists the volumes of an
+// active pool only, and an older werft made the pool without autostart.
+func TestPruneAfterHostRebootStartsThePool(t *testing.T) {
+	f := virttest.New()
+	must(t, f.DefinePool("werft", "/werft"))
+	must(t, f.StartPool("werft"))
+	catalog := filepath.Join(t.TempDir(), "images.toml")
+	stock(t, f, catalog, "vm-plain-20261101", "vm-plain-20261102")
+	f.RebootHost()
+	planned, err := image.Prunable(pruneEnv(f, catalog))
+	if err != nil || !slices.Equal(names(planned), []string{"vm-plain-20261101"}) {
+		t.Fatalf("Prunable after a host reboot = %v, %v, want vm-plain-20261101 alone", names(planned), err)
+	}
+}
+
 // TestPruneRemovesOnlyWhatWasPlanned: a version that became prunable after
 // the confirmation stays, and one a lease took meanwhile stays too.
 func TestPruneRemovesOnlyWhatWasPlanned(t *testing.T) {

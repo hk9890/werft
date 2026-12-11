@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -128,7 +129,7 @@ func TestStart(t *testing.T) {
 	}
 	config, err := os.ReadFile(l.SSHConfig)
 	must(t, err)
-	for _, line := range []string{"Host " + l.ID, "HostName vsock/3", "User tester", "IdentityFile " + l.Key} {
+	for _, line := range []string{"Host " + l.ID, "HostName vsock/3", "User tester", "IdentityFile \"" + l.Key + "\""} {
 		if !strings.Contains(string(config), line) {
 			t.Errorf("ssh_config lacks %q:\n%s", line, config)
 		}
@@ -786,5 +787,23 @@ func TestStartOfAPlainImageTypesNothing(t *testing.T) {
 	must(t, err)
 	if keys := f.SentKeys(l.Domain); len(keys) != 0 {
 		t.Errorf("keys = %v, want none", keys)
+	}
+}
+
+// TestStartGivesAnSSHCommandAShellKeepsWhole: the shell of an agent splits
+// a state directory with a space, and reads a quote.
+func TestStartGivesAnSSHCommandAShellKeepsWhole(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{up: true})
+	e.Dir = state.Dir(filepath.Join(t.TempDir(), "My 'State'"))
+	must(t, os.MkdirAll(string(e.Dir), 0o700))
+	must(t, os.WriteFile(e.Dir.Images(), []byte(catalogTOML), 0o600))
+	l, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
+	must(t, err)
+	args := strings.TrimPrefix(l.SSH, "ssh ")
+	out, err := exec.Command("sh", "-c", `printf '%s\n' `+args).Output()
+	must(t, err)
+	if got, want := string(out), "-F\n"+l.SSHConfig+"\n"+l.ID+"\n"; got != want {
+		t.Errorf("the shell reads %q as %q, want %q", l.SSH, got, want)
 	}
 }

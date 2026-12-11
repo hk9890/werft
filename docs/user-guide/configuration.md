@@ -23,7 +23,8 @@ session = "Hyprland"
 
 The values of `pool`, `memory_budget_mib` and `user_key` above are the defaults; `recipe` has none.
 A relative path is relative to the directory of `config.toml`. werft creates the pool in
-`/var/lib/libvirt/images/<pool>/` when it first needs it.
+`/var/lib/libvirt/images/<pool>/` when it first needs it, and sets libvirt to start it when the
+host boots. When the pool is not active, `lease`, `release` and `images --prune` start it.
 
 `user_key` is the private half of your own SSH key. `prepare` adds its `.pub` file to
 `~/.ssh/authorized_keys` in the build VM, so `ssh <vm>` works without werft. When the `.pub` file

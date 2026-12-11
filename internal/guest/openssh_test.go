@@ -153,3 +153,24 @@ func TestKeepAliveIsForTCP(t *testing.T) {
 		}
 	}
 }
+
+// TestWriteHostConfigKeepsAKeyPathWhole: a state directory with a space or
+// a % gives a key path that ssh, unquoted, refuses with the whole config.
+func TestWriteHostConfigKeepsAKeyPathWhole(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh")
+	}
+	path := filepath.Join(t.TempDir(), "ssh_config")
+	key := "/home/u/My State/werft/leases/abc123/id%1"
+	if err := guest.WriteHostConfig(path, "abc123", guest.Addr{User: "tester", Host: "vsock/7"}, key); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command("ssh", "-G", "-F", path, "abc123").CombinedOutput()
+	if err != nil {
+		t.Fatalf("ssh -G: %v\n%s", err, out)
+	}
+	// ssh -G prints the path in config form, with % doubled again.
+	if !strings.Contains(string(out), "identityfile /home/u/My State/werft/leases/abc123/id%%1\n") {
+		t.Errorf("ssh -G lacks the identityfile %s:\n%s", key, out)
+	}
+}

@@ -46,6 +46,8 @@ type Hypervisor interface {
 	DefinePool(name, path string) error
 	BuildPool(name string) error
 	StartPool(name string) error
+	// SetPoolAutostart makes libvirt start the pool at each host boot.
+	SetPoolAutostart(name string) error
 	RefreshPool(name string) error
 	PoolInfo(name string) (PoolInfo, error)
 	// Pools is every pool libvirt knows, active or not.
@@ -133,7 +135,9 @@ type Pool struct {
 }
 
 type PoolInfo struct {
-	Active     bool
+	Active bool
+	// Autostart says libvirt starts the pool at each host boot.
+	Autostart  bool
 	Capacity   uint64
 	Allocation uint64
 	Available  uint64

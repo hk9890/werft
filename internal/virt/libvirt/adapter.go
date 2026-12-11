@@ -372,6 +372,14 @@ func (a *Adapter) StartPool(name string) error {
 	return a.wrap(a.l.StoragePoolCreate(p, 0), "start pool %s", name)
 }
 
+func (a *Adapter) SetPoolAutostart(name string) error {
+	p, err := a.pool(name)
+	if err != nil {
+		return err
+	}
+	return a.wrap(a.l.StoragePoolSetAutostart(p, 1), "set autostart of pool %s", name)
+}
+
 func (a *Adapter) RefreshPool(name string) error {
 	p, err := a.pool(name)
 	if err != nil {
@@ -389,8 +397,13 @@ func (a *Adapter) PoolInfo(name string) (virt.PoolInfo, error) {
 	if err != nil {
 		return virt.PoolInfo{}, a.wrap(err, "info of pool %s", name)
 	}
+	autostart, err := a.l.StoragePoolGetAutostart(p)
+	if err != nil {
+		return virt.PoolInfo{}, a.wrap(err, "autostart of pool %s", name)
+	}
 	return virt.PoolInfo{
 		Active:     golibvirt.StoragePoolState(state) == golibvirt.StoragePoolRunning,
+		Autostart:  autostart != 0,
 		Capacity:   capacity,
 		Allocation: allocation,
 		Available:  available,

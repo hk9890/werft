@@ -14,12 +14,51 @@ func TestEnsurePoolCreatesAMissingPool(t *testing.T) {
 	if err := virt.EnsurePool(f, "werft", "/images/werft"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"PoolInfo werft", "DefinePool werft", "BuildPool werft", "PoolInfo werft", "StartPool werft", "PoolInfo werft"}
+	want := []string{"PoolInfo werft", "DefinePool werft", "BuildPool werft", "PoolInfo werft", "SetPoolAutostart werft", "StartPool werft", "PoolInfo werft"}
 	if got := f.Calls(); !reflect.DeepEqual(got, want) {
 		t.Errorf("calls = %q", got)
 	}
-	if info, _ := f.PoolInfo("werft"); !info.Active {
-		t.Error("pool is not active")
+	if info, _ := f.PoolInfo("werft"); !info.Active || !info.Autostart {
+		t.Errorf("pool = %+v, want active and autostart", info)
+	}
+}
+
+// A pool that an older werft made has no autostart, and is inactive after a
+// host reboot.
+func TestEnsurePoolSetsAutostartOnAnOldPool(t *testing.T) {
+	f := virttest.New()
+	if err := f.DefinePool("werft", "/images/werft"); err != nil {
+		t.Fatal(err)
+	}
+	if err := virt.EnsurePool(f, "werft", "/images/werft"); err != nil {
+		t.Fatal(err)
+	}
+	f.RebootHost()
+	if info, _ := f.PoolInfo("werft"); !info.Active || !info.Autostart {
+		t.Errorf("pool after reboot = %+v, want active and autostart", info)
+	}
+}
+
+func TestActivatePoolStartsAnInactivePool(t *testing.T) {
+	f := virttest.New()
+	if err := f.DefinePool("werft", "/images/werft"); err != nil {
+		t.Fatal(err)
+	}
+	if err := virt.ActivatePool(f, "werft"); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := f.PoolInfo("werft"); !info.Active || info.Autostart {
+		t.Errorf("pool = %+v, want active, autostart unchanged", info)
+	}
+	before := len(f.Calls())
+	if err := virt.ActivatePool(f, "werft"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Calls()[before:]; !reflect.DeepEqual(got, []string{"PoolInfo werft"}) {
+		t.Errorf("calls on an active pool = %q", got)
+	}
+	if err := virt.ActivatePool(f, "gone"); !failure.Is(err, failure.NotFound) {
+		t.Errorf("ActivatePool of no pool = %v", err)
 	}
 }
 
