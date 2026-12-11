@@ -244,7 +244,7 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	if failure.Is(err, failure.Timeout) && said != "" {
 		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
 	}
-	if rec.LUKS && failure.Is(err, failure.Timeout) {
+	if rec.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
 		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", rec.Image)
 	}
 	if err != nil || !o.Desktop {

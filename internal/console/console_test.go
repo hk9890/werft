@@ -267,17 +267,23 @@ func TestWaitForPromptProbesAtTheTimeout(t *testing.T) {
 // gray is the color QEMU draws its placeholder text in.
 var gray = color.RGBA{0xaa, 0xaa, 0xaa, 0xff}
 
-// paint is a PNG of a black 640x480 screen with each rectangle in its color.
-// Every second column of a rectangle is lit, as in a line of glyphs.
-func paint(t *testing.T, rects map[image.Rectangle]color.Color) []byte {
+// area is a rectangle of a screen and its color.
+type area struct {
+	r image.Rectangle
+	c color.Color
+}
+
+// paint is a PNG of a black 640x480 screen with the areas painted in order.
+// Every second column of an area is lit, as in a line of glyphs.
+func paint(t *testing.T, areas ...area) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, 640, 480))
 	for i := 3; i < len(img.Pix); i += 4 {
 		img.Pix[i] = 0xff
 	}
-	for r, c := range rects {
-		for y := r.Min.Y; y < r.Max.Y; y++ {
-			for x := r.Min.X; x < r.Max.X; x += 2 {
-				img.Set(x, y, c)
+	for _, a := range areas {
+		for y := a.r.Min.Y; y < a.r.Max.Y; y++ {
+			for x := a.r.Min.X; x < a.r.Max.X; x += 2 {
+				img.Set(x, y, a.c)
 			}
 		}
 	}
@@ -297,18 +303,21 @@ func TestDark(t *testing.T) {
 		data []byte
 		want bool
 	}{
-		"all black":                     {paint(t, nil), true},
-		"the QEMU placeholder":          {paint(t, map[image.Rectangle]color.Color{placeholder: gray}), true},
-		"no image":                      {[]byte("not a PNG"), true},
+		"all black":                     {paint(t), true},
+		"the QEMU placeholder":          {paint(t, area{placeholder, gray}), true},
 		"one lit pixel":                 {screen(t, true), false},
-		"one line at the top left":      {paint(t, map[image.Rectangle]color.Color{image.Rect(0, 0, 29*8, 16): gray}), false},
-		"a centered line in two colors": {paint(t, map[image.Rectangle]color.Color{placeholder: gray, image.Rect(300, 230, 302, 232): color.White}), false},
-		"two lines in the middle":       {paint(t, map[image.Rectangle]color.Color{placeholder.Add(image.Pt(0, -16)): gray, placeholder: gray}), false},
-		"a login screen":                {paint(t, map[image.Rectangle]color.Color{image.Rect(0, 0, 640, 480): color.RGBA{0x30, 0x0a, 0x24, 0xff}}), false},
+		"one line at the top left":      {paint(t, area{image.Rect(0, 0, 29*8, 16), gray}), false},
+		"a centered line in two colors": {paint(t, area{placeholder, gray}, area{image.Rect(301, 230, 302, 232), color.White}), false},
+		"a centered line in white":      {paint(t, area{placeholder, color.White}), false},
+		"two lines in the middle":       {paint(t, area{placeholder.Add(image.Pt(0, -16)), gray}, area{placeholder, gray}), false},
+		"a login screen":                {paint(t, area{image.Rect(0, 0, 640, 480), color.RGBA{0x30, 0x0a, 0x24, 0xff}}), false},
 	} {
-		if got := console.Dark(tc.data); got != tc.want {
-			t.Errorf("%s: Dark = %v, want %v", name, got, tc.want)
+		if got, err := console.Dark(tc.data); err != nil || got != tc.want {
+			t.Errorf("%s: Dark = %v, %v, want %v", name, got, err, tc.want)
 		}
+	}
+	if _, err := console.Dark([]byte("not a PNG")); err == nil {
+		t.Error("Dark of data that does not decode gives no error")
 	}
 }
 
@@ -316,7 +325,7 @@ func TestDark(t *testing.T) {
 // it is no prompt.
 func TestWaitForPromptIgnoresThePlaceholder(t *testing.T) {
 	f := running(t)
-	f.SetScreenshot("vm", "image/png", paint(t, map[image.Rectangle]color.Color{placeholder: gray}))
+	f.SetScreenshot("vm", "image/png", paint(t, area{placeholder, gray}))
 	sleeps := 0
 	if err := console.WaitForPrompt(context.Background(), f, "vm", prompt(&sleeps)); !failure.Is(err, failure.Timeout) {
 		t.Errorf("the placeholder counted as a prompt: %v", err)

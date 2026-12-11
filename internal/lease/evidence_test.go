@@ -250,6 +250,18 @@ func TestStartSaysTheScreenIsDark(t *testing.T) {
 	}
 }
 
+// TestStartCallsABrokenScreenNotDark: a PNG that does not decode is saved,
+// and the error does not say that the display was off.
+func TestStartCallsABrokenScreenNotDark(t *testing.T) {
+	f := world(t)
+	_, err := failBoot(t, f, func(e *lease.Env) {
+		e.Sleep = func(time.Duration) { f.SetScreenshot("werft-vm-plain-abc123", "image/png", []byte("\x89PNG cut")) }
+	})
+	if !strings.Contains(err.Error(), "its last screen is in ") || strings.Contains(err.Error(), "no picture") {
+		t.Errorf("Start = %v, want the screen named and not called dark", err)
+	}
+}
+
 // TestStartNamesWhatSSHSaid: an SSH wait that times out gives the last line
 // that the last ssh try wrote to stderr, which names why the login failed.
 func TestStartNamesWhatSSHSaid(t *testing.T) {

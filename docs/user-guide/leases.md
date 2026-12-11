@@ -11,7 +11,9 @@ werft release <id>                           # destroy the VM, its disk and its 
 ```
 
 `werft lease` prints the lease id and a ready `ssh` command. A lease that fails to boot is released
-before the command ends. When the last screen of the VM was saved, the error names the file.
+before the command ends. When the last screen of the VM was saved, the error names the file, and
+says when the screen shows no picture. When SSH never let werft in, the error ends with the last
+line that `ssh` printed, such as `Permission denied (publickey).`.
 
 Point an agent at `werft guide`. In Claude Code, the `werft` plugin of the
 [claude-dev-tools](https://github.com/hk9890/claude-dev-tools) marketplace loads the guide, so a

@@ -780,6 +780,22 @@ func TestStartOfARefusedPasswordNamesNoRemovedDomain(t *testing.T) {
 	}
 }
 
+// TestStartOfARefusedKeyNamesNoDiskPassword: an sshd that refused the lease
+// key ran, so the disk opened, and the error does not blame the password.
+func TestStartOfARefusedKeyNamesNoDiskPassword(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{said: "tester@192.0.2.1: Permission denied (publickey).\n"})
+	e.H = screen{f}
+	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
+	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "Permission denied (publickey).") {
+		t.Fatalf("Start = %v, want a timeout with the ssh line", err)
+	}
+	if strings.Contains(err.Error(), "refused the typed password") {
+		t.Errorf("Start blames the disk password for a refused key: %v", err)
+	}
+}
+
 // TestStartOfAPlainImageTypesNothing: an image without the LUKS marker
 // reads no secret.
 func TestStartOfAPlainImageTypesNothing(t *testing.T) {

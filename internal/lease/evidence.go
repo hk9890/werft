@@ -38,7 +38,7 @@ func evidence(e Env, domain string) string {
 // directory as <YYYYmmdd-HHMMSS>-<domain><ext>, the time in UTC, then
 // removes all but the KeepEvidence newest files there. The time comes
 // first, so the names sort by age. The prune never removes the new file.
-// dark is console.Dark of a screen of a known image type.
+// dark is console.Dark of a screen of a known image type that decodes.
 //
 // A boot wait lasts minutes, longer than the idle delay after which a login
 // screen turns its display off, 300 s in GNOME; QEMU then shows a
@@ -70,7 +70,8 @@ func saveScreen(e Env, domain string) (path string, dark bool, err error) {
 	for _, old := range older[:max(0, len(older)-(KeepEvidence-1))] {
 		_ = os.Remove(filepath.Join(dir, old.Name()))
 	}
-	return path, known && console.Dark(buf.Bytes()), nil
+	dark, derr := console.Dark(buf.Bytes())
+	return path, known && derr == nil && dark, nil
 }
 
 // screenExt is the file extension of each image type a screenshot gives.

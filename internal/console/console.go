@@ -122,8 +122,9 @@ func (p Prompt) sleep(ctx context.Context) {
 func WaitForPrompt(ctx context.Context, h virt.Hypervisor, domain string, p Prompt) error {
 	var last, before [32]byte
 	still := 0
-	// lit keeps !Dark per screen, so a still screen is decoded once, not on
-	// each of its screenshots.
+	// lit keeps per screen whether it decodes and is not Dark, so a still
+	// screen is decoded once, not on each of its screenshots. A screen that
+	// does not decode never counts as a prompt.
 	lit := map[[32]byte]bool{}
 	for shot, waited := 0, time.Duration(0); ; shot, waited = shot+1, waited+p.Interval {
 		if err := ctx.Err(); err != nil {
@@ -137,7 +138,8 @@ func WaitForPrompt(ctx context.Context, h virt.Hypervisor, domain string, p Prom
 		if _, err := h.Screenshot(domain, &buf); err == nil {
 			sum := sha256.Sum256(buf.Bytes())
 			if _, ok := lit[sum]; !ok {
-				lit[sum] = !Dark(buf.Bytes())
+				dark, err := Dark(buf.Bytes())
+				lit[sum] = err == nil && !dark
 			}
 			if (sum == last || sum == before) && lit[sum] {
 				still++
@@ -174,14 +176,14 @@ func Type(h virt.Hypervisor, domain, s string) error {
 }
 
 // Dark reports whether a PNG or PPM screenshot shows no picture: it is all
-// black, or it is a QEMU placeholder, the one centered line of text that QEMU
-// shows in place of a display the guest has turned off or not set up yet,
-// such as "Display output is not active.". A screenshot that does not decode
-// counts as dark.
-func Dark(data []byte) bool {
+// black, or it is a QEMU placeholder, the one centered gray line of text
+// that QEMU shows in place of a display the guest has turned off or not set
+// up yet, such as "Display output is not active.". It fails when data does
+// not decode.
+func Dark(data []byte) (bool, error) {
 	img, err := decode(data)
 	if err != nil {
-		return true
+		return false, err
 	}
 	b := img.Bounds()
 	lit := image.Rectangle{}
@@ -196,16 +198,19 @@ func Dark(data []byte) bool {
 			if lit.Empty() {
 				ink = c
 			} else if c != ink {
-				return false
+				return false, nil
 			}
 			lit = lit.Union(image.Rect(x, y, x+1, y+1))
 		}
 	}
-	return lit.Empty() || placeholderLine(b, lit)
+	return lit.Empty() || ink == placeholderInk && placeholderLine(b, lit), nil
 }
 
-// placeholderLine reports whether lit, the bounds of the pixels of one
-// color in a screen of bounds b, is where QEMU draws a placeholder: one line
+// placeholderInk is the gray of the QEMU placeholder text.
+var placeholderInk = color.RGBA64{0xaaaa, 0xaaaa, 0xaaaa, 0xffff}
+
+// placeholderLine reports whether lit, the bounds of the gray pixels in a
+// screen of bounds b, is where QEMU draws a placeholder: one line
 // of its 8x16 font, at least placeholderChars characters long, in the
 // middle of the screen.
 func placeholderLine(b, lit image.Rectangle) bool {

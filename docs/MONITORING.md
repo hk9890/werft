@@ -88,9 +88,10 @@ When the lease failed by itself, werft saves the screen of the domain before the
 - Before the screenshot, werft presses Left Shift and waits `lease.WakePause`: a login screen
   turns its display off after its idle delay, 300 s in GNOME, which is shorter than the boot waits.
 - When the error adds `and it shows no picture`, the display stayed off or black. The file is
-  black, or shows only the QEMU line `Display output is not active.`.
-- An SSH wait that timed out ends with `the last ssh try said:` and the last stderr line of
-  ssh, such as `Permission denied (publickey).`: the guest answered, and refused the lease key.
+  black, or shows only a gray QEMU placeholder line, such as `Display output is not active.`.
+- When the last ssh try of a timed-out SSH wait wrote to stderr, the error ends with
+  `the last ssh try said:` and that line. `Permission denied (publickey).` means that the guest
+  answered and refused the lease key.
 - The file name starts with the UTC time. List the screens, newest first:
   `ls -r ~/.local/state/werft/evidence/`.
 - werft keeps only the newest files (`lease.KeepEvidence`). Copy a file elsewhere to keep it.
