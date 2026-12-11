@@ -201,6 +201,14 @@ func (f *Fake) VolumeData(pool, name string) ([]byte, bool) {
 	return nil, false
 }
 
+// PoolAutostart says libvirt starts the pool name at each host boot.
+func (f *Fake) PoolAutostart(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.pools[name]
+	return ok && p.autostart
+}
+
 func (f *Fake) SetPoolCapacity(name string, capacity uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -829,7 +837,7 @@ func (f *Fake) PoolInfo(name string) (virt.PoolInfo, error) {
 	for _, v := range p.volumes {
 		used += uint64(len(v.data))
 	}
-	return virt.PoolInfo{Active: p.active, Autostart: p.autostart, Capacity: p.capacity, Allocation: used, Available: p.capacity - min(used, p.capacity)}, nil
+	return virt.PoolInfo{Active: p.active, Capacity: p.capacity, Allocation: used, Available: p.capacity - min(used, p.capacity)}, nil
 }
 
 func (f *Fake) newVolume(poolName, xml string) (*pool, string, *volume, error) {

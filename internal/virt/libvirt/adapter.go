@@ -397,13 +397,8 @@ func (a *Adapter) PoolInfo(name string) (virt.PoolInfo, error) {
 	if err != nil {
 		return virt.PoolInfo{}, a.wrap(err, "info of pool %s", name)
 	}
-	autostart, err := a.l.StoragePoolGetAutostart(p)
-	if err != nil {
-		return virt.PoolInfo{}, a.wrap(err, "autostart of pool %s", name)
-	}
 	return virt.PoolInfo{
 		Active:     golibvirt.StoragePoolState(state) == golibvirt.StoragePoolRunning,
-		Autostart:  autostart != 0,
 		Capacity:   capacity,
 		Allocation: allocation,
 		Available:  available,

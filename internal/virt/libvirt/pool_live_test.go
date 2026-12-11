@@ -15,9 +15,9 @@ import (
 
 // A lease and a release rest on two claims about a pool that a host reboot
 // left inactive: libvirt reaches none of its volumes, by name or by path,
-// and a start makes them reachable again. EnsurePool sets autostart so that
-// a reboot does not leave the pool inactive. The test stops the pool itself,
-// as a reboot does, so it makes a pool of its own.
+// and a start makes them reachable again. EnsurePool sets autostart on the
+// pool it defines, so that a reboot does not leave it inactive. The test
+// stops the pool itself, as a reboot does, so it makes a pool of its own.
 func TestInactivePoolHidesItsVolumes(t *testing.T) {
 	h := livetest.Connect(t)
 	raw := rawConnect(t)
@@ -28,8 +28,12 @@ func TestInactivePoolHidesItsVolumes(t *testing.T) {
 	livetest.Must(t, virt.EnsurePool(h, pool, "/var/lib/libvirt/images/"+pool), "ensure pool")
 	info, err := h.PoolInfo(pool)
 	livetest.Must(t, err, "pool info")
-	if !info.Active || !info.Autostart {
-		t.Fatalf("pool after EnsurePool = %+v, want active and autostart", info)
+	p, err := raw.StoragePoolLookupByName(pool)
+	livetest.Must(t, err, "look up pool")
+	autostart, err := raw.StoragePoolGetAutostart(p)
+	livetest.Must(t, err, "pool autostart")
+	if !info.Active || autostart == 0 {
+		t.Fatalf("pool after EnsurePool: active %v, autostart %d; want both", info.Active, autostart)
 	}
 	vol, err := h.CreateVolume(pool, "<volume><name>"+pool+".img</name><capacity unit='M'>1</capacity></volume>")
 	livetest.Must(t, err, "create volume")
@@ -39,8 +43,6 @@ func TestInactivePoolHidesItsVolumes(t *testing.T) {
 		t.Fatalf("VolumeByPath in an active pool = %q, %v", name, err)
 	}
 
-	p, err := raw.StoragePoolLookupByName(pool)
-	livetest.Must(t, err, "look up pool")
 	livetest.Must(t, raw.StoragePoolDestroy(p), "stop pool")
 	if _, _, err := h.VolumeByPath(vol.Path); !failure.Is(err, failure.NotFound) {
 		t.Errorf("VolumeByPath in an inactive pool = %v, want not_found", err)

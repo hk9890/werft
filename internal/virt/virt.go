@@ -135,9 +135,7 @@ type Pool struct {
 }
 
 type PoolInfo struct {
-	Active bool
-	// Autostart says libvirt starts the pool at each host boot.
-	Autostart  bool
+	Active     bool
 	Capacity   uint64
 	Allocation uint64
 	Available  uint64

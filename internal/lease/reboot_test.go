@@ -1,6 +1,7 @@
 package lease_test
 
 import (
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -32,6 +33,26 @@ func TestStartAfterHostRebootStartsThePool(t *testing.T) {
 	}
 	if _, err := lease.Start(env(t, f, &shell{up: true}), record(), lease.Options{Owner: "agent"}); err != nil {
 		t.Fatalf("Start after a host reboot = %v", err)
+	}
+}
+
+// TestStartMakesNothingWhenThePoolDoesNotStart: the lease stops before its
+// key, overlay and domain.
+func TestStartMakesNothingWhenThePoolDoesNotStart(t *testing.T) {
+	f := rebootedWorld(t)
+	f.FailOn("StartPool", failure.New(failure.Failed, "injected"))
+	e := env(t, f, &shell{up: true})
+	before := len(f.Calls())
+	if _, err := lease.Start(e, record(), lease.Options{Owner: "agent"}); !failure.Is(err, failure.Failed) {
+		t.Fatalf("Start = %v, want the failed pool start", err)
+	}
+	for _, c := range f.Calls()[before:] {
+		if strings.HasPrefix(c, "CreateVolume") || strings.HasPrefix(c, "DefineDomain") {
+			t.Errorf("a lease on a pool that does not start called %s", c)
+		}
+	}
+	if _, err := os.Stat(e.Dir.Leases()); !os.IsNotExist(err) {
+		t.Errorf("the leases directory exists: %v", err)
 	}
 }
 

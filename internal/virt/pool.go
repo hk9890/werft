@@ -6,11 +6,13 @@ import (
 	"github.com/hk9890/werft/internal/failure"
 )
 
-// EnsurePool makes the directory pool name at path exist, built, active,
-// and started by libvirt at each host boot: a pool that libvirt does not
-// start holds its volumes out of reach after a reboot. Runs that call it at
-// the same time all succeed: a conflict means another run did the step
-// first. On a pool that is all of these already it only reads.
+// EnsurePool makes the directory pool name at path exist, built and active.
+// A pool it defines gets autostart, so libvirt starts it at each host boot:
+// a pool that libvirt does not start holds its volumes out of reach after a
+// reboot. It leaves the autostart of a pool that exists as it is: that pool
+// can be the user's, and libvirt refuses autostart on a transient pool.
+// Runs that call it at the same time all succeed: a conflict means another
+// run did the step first. On an active pool it only reads.
 func EnsurePool(h Hypervisor, name, path string) error {
 	info, err := h.PoolInfo(name)
 	if failure.Is(err, failure.NotFound) {
@@ -20,15 +22,13 @@ func EnsurePool(h Hypervisor, name, path string) error {
 		if err := doneByAnyone(h.BuildPool(name)); err != nil {
 			return err
 		}
+		if err := h.SetPoolAutostart(name); err != nil {
+			return err
+		}
 		info, err = h.PoolInfo(name)
 	}
 	if err != nil {
 		return err
-	}
-	if !info.Autostart {
-		if err := h.SetPoolAutostart(name); err != nil {
-			return err
-		}
 	}
 	return activate(h, name, info)
 }
