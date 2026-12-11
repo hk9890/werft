@@ -122,8 +122,8 @@ func (p Prompt) sleep(ctx context.Context) {
 func WaitForPrompt(ctx context.Context, h virt.Hypervisor, domain string, p Prompt) error {
 	var last, before [32]byte
 	still := 0
-	// lit keeps the verdict of blank per screen, so a still screen is
-	// decoded once, not on each of its screenshots.
+	// lit keeps !Dark per screen, so a still screen is decoded once, not on
+	// each of its screenshots.
 	lit := map[[32]byte]bool{}
 	for shot, waited := 0, time.Duration(0); ; shot, waited = shot+1, waited+p.Interval {
 		if err := ctx.Err(); err != nil {
