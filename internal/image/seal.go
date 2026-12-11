@@ -303,17 +303,24 @@ func (s *Seal) diskPassword(e Env) (string, error) {
 }
 
 // remove undoes a failed run: the temporary domain and the stock volumes.
-// It keeps the kind of cause and names what is left.
+// It keeps the kind of cause and names what is left. When the destroy
+// fails, the domain can still run on the volumes, so remove keeps them.
 func remove(e Env, rec Record, cause error) error {
 	var left []string
+	volumes := []string{rec.Disk, rec.NVRAM}
 	if err := e.H.DestroyDomain(rec.Name); err != nil && !failure.Is(err, failure.Conflict) && !failure.Is(err, failure.NotFound) {
 		left = append(left, fmt.Sprintf("domain %s (destroy: %v)", rec.Name, err))
-	} else if err := e.H.UndefineDomain(rec.Name, virt.UndefineKeepNVRAM); err != nil && !failure.Is(err, failure.NotFound) {
-		left = append(left, fmt.Sprintf("domain %s (undefine: %v)", rec.Name, err))
-	}
-	for _, v := range []string{rec.Disk, rec.NVRAM} {
-		if err := e.H.DeleteVolume(rec.Pool, v); err != nil && !failure.Is(err, failure.NotFound) {
-			left = append(left, fmt.Sprintf("volume %s in pool %s (delete: %v)", v, rec.Pool, err))
+		for _, v := range volumes {
+			left = append(left, fmt.Sprintf("volume %s in pool %s (kept: the domain can still run on it)", v, rec.Pool))
+		}
+	} else {
+		if err := e.H.UndefineDomain(rec.Name, virt.UndefineKeepNVRAM); err != nil && !failure.Is(err, failure.NotFound) {
+			left = append(left, fmt.Sprintf("domain %s (undefine: %v)", rec.Name, err))
+		}
+		for _, v := range volumes {
+			if err := e.H.DeleteVolume(rec.Pool, v); err != nil && !failure.Is(err, failure.NotFound) {
+				left = append(left, fmt.Sprintf("volume %s in pool %s (delete: %v)", v, rec.Pool, err))
+			}
 		}
 	}
 	if len(left) > 0 {

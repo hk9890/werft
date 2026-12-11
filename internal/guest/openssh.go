@@ -130,7 +130,7 @@ func WriteHostConfig(path, alias string, addr Addr, key string) error {
 	} else {
 		fmt.Fprintf(&b, "  ServerAliveInterval %d\n  ServerAliveCountMax %d\n", serverAliveInterval, serverAliveCountMax)
 	}
-	fmt.Fprintf(&b, "  IdentityFile %s\n", key)
+	fmt.Fprintf(&b, "  IdentityFile %s\n", configArg(key))
 	b.WriteString("  IdentitiesOnly yes\n")
 	b.WriteString("  BatchMode yes\n")
 	b.WriteString("  ConnectTimeout 5\n")
@@ -173,5 +173,8 @@ func EnsureKey(path string) error {
 }
 
 // configArg is path as one argument of an ssh_config line: in double quotes,
-// with % doubled, because ssh expands % tokens in IdentityFile.
-func configArg(path string) string { return `"` + strings.ReplaceAll(path, "%", "%%") + `"` }
+// with \ and " escaped, because ssh reads them as escape and quote, and with
+// % doubled, because ssh expands % tokens in IdentityFile.
+func configArg(path string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "%", "%%").Replace(path) + `"`
+}

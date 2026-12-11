@@ -372,6 +372,14 @@ func (a *Adapter) StartPool(name string) error {
 	return a.wrap(a.l.StoragePoolCreate(p, 0), "start pool %s", name)
 }
 
+func (a *Adapter) SetPoolAutostart(name string) error {
+	p, err := a.pool(name)
+	if err != nil {
+		return err
+	}
+	return a.wrap(a.l.StoragePoolSetAutostart(p, 1), "set autostart of pool %s", name)
+}
+
 func (a *Adapter) RefreshPool(name string) error {
 	p, err := a.pool(name)
 	if err != nil {

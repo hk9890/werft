@@ -26,7 +26,8 @@ type PruneEnv struct {
 // Prunable is every stock version that Prune deletes now: not the newest of
 // its image and tier, named by no lease domain, and the backing file of no
 // volume in its pool. A version a seal reserves has no record yet. Prunable
-// changes nothing and takes no lock. It refuses a catalog that Prune cannot
+// takes no lock, and changes nothing but to start a pool that a host reboot
+// left inactive. It refuses a catalog that Prune cannot
 // write, before prune asks.
 func Prunable(e PruneEnv) ([]Record, error) {
 	c, err := load(e.Catalog)
@@ -68,8 +69,16 @@ func Prunable(e PruneEnv) ([]Record, error) {
 }
 
 // backingFiles is the backing file of every volume in pool. A pool that is
-// gone has none.
+// gone has none. It starts an inactive pool: libvirt lists the volumes of an
+// active pool only.
 func backingFiles(h virt.Hypervisor, pool string) ([]string, error) {
+	err := virt.ActivatePool(h, pool)
+	if failure.Is(err, failure.NotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
 	volumes, err := h.Volumes(pool)
 	if failure.Is(err, failure.NotFound) {
 		return nil, nil

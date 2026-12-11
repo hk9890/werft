@@ -656,6 +656,26 @@ func TestSealFailureRemovesTheCopy(t *testing.T) {
 	}
 }
 
+// TestSealFailureKeepsTheVolumesOfADomainThatCanRun: a destroy that fails
+// leaves the domain running on the stock volumes.
+func TestSealFailureKeepsTheVolumesOfADomainThatCanRun(t *testing.T) {
+	f := world(t)
+	f.FailOn("DestroyDomain vm-plain-20261102", failure.New(failure.Timeout, "cannot acquire state change lock"))
+	e := env(t, f, &shell{f: f, sealErr: &guest.ExitError{Code: 1}})
+	s, err := image.Plan(f, "vm", "provision-base")
+	must(t, err)
+	_, err = s.Run(e)
+	if msg := fmtRun(err); !strings.Contains(msg, "domain vm-plain-20261102 (destroy: cannot acquire state change lock); volume vm-plain-20261102.qcow2 in pool werft (kept") {
+		t.Fatalf("Run = %s, want the domain and the kept volumes named", msg)
+	}
+	if names, _ := f.Volumes("werft"); len(names) != 2 {
+		t.Errorf("volumes = %q, want both kept", names)
+	}
+	if _, err := f.Domain("vm-plain-20261102"); err != nil {
+		t.Errorf("the domain is undefined: %v", err)
+	}
+}
+
 func TestFailedNVRAMCopyRemovesTheDiskCopy(t *testing.T) {
 	f := world(t)
 	f.FailOn("CreateVolumeFrom werft vm-plain-20261102_VARS.qcow2", failure.New(failure.Failed, "copy failed"))

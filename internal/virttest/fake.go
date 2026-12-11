@@ -65,10 +65,11 @@ type snapshot struct {
 }
 
 type pool struct {
-	path     string
-	active   bool
-	capacity uint64
-	volumes  map[string]*volume
+	path      string
+	active    bool
+	autostart bool
+	capacity  uint64
+	volumes   map[string]*volume
 }
 
 type volume struct {
@@ -200,11 +201,36 @@ func (f *Fake) VolumeData(pool, name string) ([]byte, bool) {
 	return nil, false
 }
 
+// PoolAutostart says libvirt starts the pool name at each host boot.
+func (f *Fake) PoolAutostart(name string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	p, ok := f.pools[name]
+	return ok && p.autostart
+}
+
 func (f *Fake) SetPoolCapacity(name string, capacity uint64) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if p, ok := f.pools[name]; ok {
 		p.capacity = capacity
+	}
+}
+
+// RebootHost leaves the host as a reboot does: every domain shut off, every
+// transient domain gone, and only the pools with autostart active.
+func (f *Fake) RebootHost() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for name, d := range f.domains {
+		if d.transient {
+			delete(f.domains, name)
+			continue
+		}
+		d.state, d.liveXML = virt.StateShutOff, ""
+	}
+	for _, p := range f.pools {
+		p.active = p.autostart
 	}
 }
 
@@ -759,6 +785,20 @@ func (f *Fake) StartPool(name string) error {
 	return nil
 }
 
+func (f *Fake) SetPoolAutostart(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record("SetPoolAutostart", name); err != nil {
+		return err
+	}
+	p, err := f.pool(name)
+	if err != nil {
+		return err
+	}
+	p.autostart = true
+	return nil
+}
+
 func (f *Fake) RefreshPool(name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -889,7 +929,7 @@ func (f *Fake) CreateVolumeFrom(poolName, xml, fromPool, from string) (virt.Volu
 }
 
 func (f *Fake) volume(poolName, name string) (*volume, error) {
-	p, err := f.pool(poolName)
+	p, err := f.activePool(poolName)
 	if err != nil {
 		return nil, err
 	}
@@ -979,6 +1019,9 @@ func (f *Fake) VolumeByPath(path string) (string, string, error) {
 		return "", "", err
 	}
 	for poolName, p := range f.pools {
+		if !p.active {
+			continue
+		}
 		for name, v := range p.volumes {
 			if v.path == path {
 				return poolName, name, nil

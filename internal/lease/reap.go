@@ -82,7 +82,7 @@ func scan(e Env) ([]found, error) {
 		f.Expiry, _ = time.Parse(time.RFC3339, r.Expiry)
 		dir := e.Dir.Lease(f.ID)
 		f.Key, f.SSHConfig = filepath.Join(dir, "id_ed25519"), filepath.Join(dir, "ssh_config")
-		f.SSH = "ssh -F " + f.SSHConfig + " " + f.ID
+		f.SSH = sshCommand(f.SSHConfig, f.ID)
 		f.Address, f.User = readHostConfig(f.SSHConfig)
 		all = append(all, f)
 	}

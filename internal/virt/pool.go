@@ -7,8 +7,12 @@ import (
 )
 
 // EnsurePool makes the directory pool name at path exist, built and active.
+// A pool it defines gets autostart, so libvirt starts it at each host boot:
+// a pool that libvirt does not start holds its volumes out of reach after a
+// reboot. It leaves the autostart of a pool that exists as it is: that pool
+// can be the user's, and libvirt refuses autostart on a transient pool.
 // Runs that call it at the same time all succeed: a conflict means another
-// run did the step first.
+// run did the step first. On an active pool it only reads.
 func EnsurePool(h Hypervisor, name, path string) error {
 	info, err := h.PoolInfo(name)
 	if failure.Is(err, failure.NotFound) {
@@ -18,18 +22,56 @@ func EnsurePool(h Hypervisor, name, path string) error {
 		if err := doneByAnyone(h.BuildPool(name)); err != nil {
 			return err
 		}
+		if err := h.SetPoolAutostart(name); err != nil {
+			return err
+		}
 		info, err = h.PoolInfo(name)
 	}
-	if err != nil || info.Active {
+	if err != nil {
 		return err
+	}
+	return activate(h, name, info)
+}
+
+// ActivatePool starts the pool name when it is inactive, as it is after a
+// host reboot when libvirt does not start it. libvirt reaches the volumes
+// of an active pool only. It fails with failure.NotFound when there is no
+// such pool.
+func ActivatePool(h Hypervisor, name string) error {
+	info, err := h.PoolInfo(name)
+	if err != nil {
+		return err
+	}
+	return activate(h, name, info)
+}
+
+func activate(h Hypervisor, name string, info PoolInfo) error {
+	if info.Active {
+		return nil
 	}
 	if err := doneByAnyone(h.StartPool(name)); err != nil {
 		return err
 	}
-	if info, err = h.PoolInfo(name); err == nil && !info.Active {
+	info, err := h.PoolInfo(name)
+	if err == nil && !info.Active {
 		err = failure.New(failure.Failed, "pool %s is not active after start", name)
 	}
 	return err
+}
+
+// PoolAt is the pool that covers the directory dir, empty when none does.
+// libvirt allows one pool per directory.
+func PoolAt(h Hypervisor, dir string) (string, error) {
+	pools, err := h.Pools()
+	if err != nil {
+		return "", err
+	}
+	for _, p := range pools {
+		if filepath.Clean(p.Path) == filepath.Clean(dir) {
+			return p.Name, nil
+		}
+	}
+	return "", nil
 }
 
 func doneByAnyone(err error) error {
@@ -91,16 +133,10 @@ func poolError(err error, what string) error {
 }
 
 // nvramPool is the pool that covers NVRAMDir, or NVRAMPool when none does.
-// libvirt allows one pool per directory.
 func nvramPool(h Hypervisor) (string, error) {
-	pools, err := h.Pools()
-	if err != nil {
-		return "", err
+	pool, err := PoolAt(h, NVRAMDir)
+	if pool == "" && err == nil {
+		pool = NVRAMPool
 	}
-	for _, p := range pools {
-		if filepath.Clean(p.Path) == NVRAMDir {
-			return p.Name, nil
-		}
-	}
-	return NVRAMPool, nil
+	return pool, err
 }
