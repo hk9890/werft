@@ -1,8 +1,8 @@
 # Documenting
 
-How werft writes its own docs. For the generic standard, call the Skill tool with
-`instruction-writing:writing-project-docs`. This file holds only the local delta. Where the two
-conflict, this file wins.
+How werft writes its own docs. The generic standard is `instruction-writing:writing-project-docs`,
+which the review applies ([REVIEWING.md](REVIEWING.md#docs-in-the-same-pr)). This file holds only
+the local delta. Where the two conflict, this file wins.
 
 ## Language and citation
 
