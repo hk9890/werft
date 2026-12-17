@@ -65,6 +65,11 @@ The test layers are in [TESTING.md](TESTING.md).
   [configuration.md](user-guide/configuration.md). Flag a statement there that the diff makes false.
 - A change to a mechanic keeps the doc comment of its symbol true, with the reason. Flag a comment
   that the diff makes false.
+- **Doc text**: a new, changed or moved Markdown file in this repository meets the
+  `instruction-writing:writing-project-docs` standard. Call the Skill tool with it and an argument
+  that says the review only reads its standard, even where it loaded earlier in this session, and
+  apply every rule of the files it names as its standard to the lines the change wrote and to the
+  name and place of each doc it creates or moves.
 
 ## Out of scope / non-blocking
 
