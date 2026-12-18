@@ -6,6 +6,61 @@ history readable from a checkout with no network.
 Each section is also the text of its release on the
 [GitHub Releases](https://github.com/hk9890/werft/releases) page.
 
+## v0.12.0
+
+- **Action required: `werft prepare` refuses a build VM that can log its
+  user in by itself in more ways: GDM timed login, a GDM `custom.conf`
+  that werft cannot read, or an enabled display manager that is not
+  GDM.** Before, `prepare` checked only GDM automatic login. Turn off
+  timed login, or give a guest with another display manager a family
+  without `autologin` in config.toml. `provision` fails with
+  `unsupported` before it changes anything when a family with
+  `autologin = "gdm"` has no GDM in the VM.
+- **New commands use the VM of a lease: `werft run`, `screenshot`,
+  `click`, `key`, `type` and `reboot`.** `werft run <id> '<command>'`
+  runs one quoted command through the login shell, with the variables of
+  the desktop session, and exits 11 (`command_failed`) when the command
+  fails. `screenshot` saves the screen, or a `--region` of it, as a PNG
+  file in the lease directory. `click` clicks at a pixel of the screen.
+  `key` presses keys, and `type` types a text with the keyboard layout
+  of the VM. These commands work from the host, so they also reach a
+  login screen and a lock screen. `reboot` restarts the VM and returns
+  when it accepts SSH again and, for a lease taken with `--desktop`, its
+  desktop is back. It waits up to 5 minutes for what blocks a shutdown,
+  such as a package installation; `--force` does not wait. It types the
+  disk password of an encrypted image, and it starts a lease that is
+  shut off. `werft guide` gives the rules and exit codes for agents.
+- **Typing a character needs a desktop session with `gjs` and GTK 4 in
+  the VM, and `click` needs a tablet input device.** `click` warns when
+  the VM leaves vmport on, because the click can then land elsewhere.
+  virt-manager sets both for a new VM.
+- **`werft lease --desktop` turns off the screen lock when the desktop is
+  idle.** A guest family sets the command in the new `keep_awake` key of
+  config.toml. The built-in `ubuntu` family has one. Before, the screen
+  of a desktop lease locked after some idle minutes.
+- **`werft prepare` accepts an Ubuntu build VM without GDM, such as
+  Ubuntu Server.** Before, it failed with `conflict` and told you to turn
+  off an automatic login that did not exist.
+- **`provision` keeps a `custom.conf` of GDM that is a link as it was.**
+  Before, the automatic login of the run stayed on in the linked file.
+- **Leases work after a host reboot.** werft starts a storage pool that
+  the reboot left inactive, and sets a pool that it defines to start
+  with the host. Before, `lease` failed with `conflict` until the next
+  `seal`, and `release` left the disk of the lease behind.
+- **A failed start of a lease removes only what it made.** Before, it
+  could destroy another lease of the same name. When a destroy fails,
+  `lease` and `seal` stop the cleanup. Before, they deleted the disk of
+  a VM that could still run. When a release or a failed start leaves
+  something behind, the message names the command that removes it.
+- **A state directory whose path has a space or a `%` works.** Before,
+  no login reached a lease there.
+- **The screen that a lease saves when it does not boot shows the
+  screen.** werft wakes the display first. Before, each saved screen
+  showed only "Display output is not active.". The error says when the
+  saved screen shows no picture, and it adds the last line of ssh, such
+  as `Permission denied (publickey).`. An encrypted lease whose SSH
+  server refused the key no longer blames the disk password.
+
 ## v0.11.0
 
 - **Action required: werft has one built-in guest family, `ubuntu`. A
