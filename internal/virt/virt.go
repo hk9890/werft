@@ -10,6 +10,21 @@ package virt
 import (
 	"fmt"
 	"io"
+	"time"
+)
+
+// PointerMax is the far edge of the screen for MovePointer.
+const PointerMax = 0x7fff
+
+// Button is a pointer button, with the name QEMU gives it.
+type Button string
+
+const (
+	ButtonLeft      Button = "left"
+	ButtonMiddle    Button = "middle"
+	ButtonRight     Button = "right"
+	ButtonWheelUp   Button = "wheel-up"
+	ButtonWheelDown Button = "wheel-down"
 )
 
 type Hypervisor interface {
@@ -76,8 +91,15 @@ type Hypervisor interface {
 	// Screenshot writes the image of the domain's first screen to w and
 	// returns its MIME type.
 	Screenshot(domain string, w io.Writer) (string, error)
-	// SendKey presses the keys, given as Linux input key codes, together.
-	SendKey(domain string, keycodes []uint32) error
+	// SendKey presses the keys, given as Linux input key codes, together and
+	// holds them for hold; 0 is the default of QEMU, 100 ms. QEMU queues the
+	// keys, so the call returns before the guest gets them.
+	SendKey(domain string, keycodes []uint32, hold time.Duration) error
+	// MovePointer puts the pointer of the domain's tablet at x, y, each from
+	// 0 to PointerMax over the width and the height of the screen.
+	MovePointer(domain string, x, y uint32) error
+	// PressButton presses a pointer button, or releases it when down is false.
+	PressButton(domain string, button Button, down bool) error
 	AttachDevice(domain, xml string) error
 	DetachDevice(domain, xml string) error
 

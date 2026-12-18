@@ -54,6 +54,9 @@ type command struct {
 	// werft --json help, and checks the owner only for lease, extend and
 	// release, by name. A new command that makes, extends or destroys a
 	// lease by id or owner stays false until the hook knows its owner rule.
+	// The commands that use the VM of a lease id check no owner: they reach
+	// no more than ssh into that lease, which the hook allows for every live
+	// lease.
 	agent bool
 	// userFlags are the flags of an agent command that only the user may
 	// give: they delete, confirm or open a window.
@@ -66,11 +69,13 @@ var commands []command
 
 func init() {
 	commands = []command{
+		{name: "click", args: "<lease-id> <x> <y> [--button left|middle|right|wheel-up|wheel-down] [--count n]", summary: "click at a pixel of the screen of a lease, or turn the wheel there", agent: true, run: (*cli).cmdClick},
 		{name: "completion", args: "<shell>", summary: "print the zsh completion script: source <(werft completion zsh)", run: (*cli).cmdCompletion},
 		{name: "extend", args: "<lease-id> [--for duration]", summary: "move the expiry of a lease by --for (default 4h)", agent: true, run: (*cli).cmdExtend},
 		{name: "guide", summary: "print how an agent leases a VM, uses it and gives it back", agent: true, run: (*cli).cmdGuide},
 		{name: "help", args: "[command]", summary: "show the usage of werft or of one command", agent: true, run: (*cli).cmdHelp},
 		{name: "images", args: "[--prune] [--yes]", summary: "list the stock images: image, tier, version, date; --prune deletes the old versions no lease uses", agent: true, userFlags: []string{"prune", "yes", "y"}, run: (*cli).cmdImages},
+		{name: "key", args: "<lease-id> <combination>...", summary: "press keys in a lease, such as ctrl+shift+t or enter", agent: true, run: (*cli).cmdKey},
 		{name: "lease", args: "<image> [--tier plain|full] [--stock name] [--memory mib] [--cpus n] [--for duration] [--owner o] [--desktop] [--view]", summary: "lease a disposable VM from a stock image, the newest by default; returns when SSH answers; --desktop also logs in to the desktop", agent: true, userFlags: []string{"view"}, run: (*cli).cmdLease},
 		{name: "leases", summary: "list the leases: id, owner, image, tier, state, address, expiry; releases expired ones first", agent: true, run: (*cli).cmdLeases},
 		{name: "list", summary: "list all VMs: state, disk use, reset points, LUKS marker, address", run: (*cli).cmdList},
@@ -78,13 +83,17 @@ func init() {
 		{name: "prepare", args: "[--yes] [--recipe file] <name>", summary: "make a stock install the base provision starts from: werft key and your own key, hostname, provision-base", run: (*cli).cmdPrepare},
 		{name: "provision", args: "[--yes] [--recipe file] [--key mount] <name>...", summary: "run the recipe on each <name> from provision-base and keep the result as <name>-full; several names run one after another, with every question and secret asked first", run: (*cli).cmdProvision},
 		{name: "reap", summary: "release expired leases, lease VMs without a lease directory, and lease directories without a VM", agent: true, run: (*cli).cmdReap},
+		{name: "reboot", args: "<lease-id> [--force]", summary: "restart the VM of a lease; returns when SSH, and the desktop if it ran, are back", agent: true, run: (*cli).cmdReboot},
 		{name: "release", args: "[--owner o] [lease-id]", summary: "destroy a lease: its VM, disk and key; --owner destroys every lease of that owner; a second release succeeds", agent: true, run: (*cli).cmdRelease},
 		{name: "reset", args: "[--yes] <name> [label]", summary: "roll a shut-off VM back to a reset point (default label: clean-install)", run: (*cli).cmdReset},
+		{name: "run", args: "<lease-id> <shell-command>", summary: "run one quoted command in a lease, in its desktop session when it has one", agent: true, run: (*cli).cmdRun},
+		{name: "screenshot", args: "<lease-id> [--region wxh+x+y]", summary: "save the screen of a lease as a PNG file and print its path", agent: true, run: (*cli).cmdScreenshot},
 		{name: "seal", args: "[--yes] [--recipe file] <build-vm> <label>", summary: "make a new stock image version from a reset point of a build VM; provision-base gives the plain tier, clean on <x>-full the full tier", run: (*cli).cmdSeal},
 		{name: "snapshot", args: "[--replace] <name> [label]", summary: "take a reset point of a shut-off VM (default label: clean-install); --replace retakes one", run: (*cli).cmdSnapshot},
 		{name: "snapshots", args: "<name>", summary: "list the reset points of a VM", run: (*cli).cmdSnapshots},
 		{name: "start", args: "[--view] <name>", summary: "start a VM headless, type the disk password of an encrypted one, and wait for its address; --view also opens virt-viewer", run: (*cli).cmdStart},
 		{name: "stop", args: "[--force] <name>", summary: "ACPI shutdown and wait; --force forces the VM off at once", run: (*cli).cmdStop},
+		{name: "type", args: "<lease-id> <text>", summary: "type one quoted text in a lease, on its own keyboard layout", agent: true, run: (*cli).cmdType},
 		{name: "version", summary: "print the werft version", run: (*cli).cmdVersion},
 	}
 }
@@ -101,6 +110,7 @@ var exitCodes = map[failure.Kind]int{
 	failure.ChecksFailed:      8,
 	failure.Unsupported:       9,
 	failure.SecretUnavailable: 10,
+	failure.CommandFailed:     11,
 }
 
 func exitCode(err error) int {

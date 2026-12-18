@@ -6,8 +6,8 @@ the stock image or the host.
 
 Rules:
 - Release every lease when you are done, also after a failure.
-- Use only werft images, lease, leases, extend, release, reap, guide and
-  help. Never run werft start, stop, reset, snapshot, seal, provision,
+- Use only werft images, lease, leases, run, screenshot, click, key, type,
+  reboot, extend, release, reap, guide and help. Never run werft start, stop, reset, snapshot, seal, provision,
   prepare or migrate: they change the user's build VMs.
 - Use werft images only to list the stock versions. Never run
   werft images --prune: it deletes the user's old stock versions.
@@ -68,8 +68,9 @@ Rules:
   user's keyring in the VM, so apps that store secrets ask for no
   password. It reads the guest password from the user's keyring or pass,
   as for an encrypted disk; you never see it. The lease takes up to 6 minutes more,
-  and --for is at least 30m. After a reboot, an Ubuntu VM logs the user in
-  again, but leaves the keyring locked. On an image with systemd 255, such
+  and --for is at least 30m. The screen of an Ubuntu lease does
+  not lock when it is idle; that of another image can. After a reboot, an Ubuntu VM logs the user in again, but leaves the
+  keyring locked. On an image with systemd 255, such
   as ubuntu-24-04, --desktop prints a warning: there, the SSH host key of
   the VM is not checked. The lease goes on. --desktop on an image without
   a desktop session fails with unsupported (exit 9).
@@ -98,36 +99,82 @@ Rules:
 
 3. Run commands in the VM
 
-  Append the command to the "ssh" value. One command per ssh call; it
-  needs no terminal and asks no question:
+  Give werft run the lease id and one command in single quotes:
 
-    ssh -F <ssh_config> <id> 'uname -a'
+    werft --json run <id> 'uname -a'
+
+  The command runs through the login shell of the user. In a lease with
+  --desktop it also has the variables of the desktop session, such as
+  WAYLAND_DISPLAY, so it can start desktop apps. With --json, the output
+  comes at the end, as a document with "exit_code", "stdout" and "stderr".
+  Without --json, it comes as the command writes it. A command that fails
+  makes werft run exit 11, and "exit_code" holds its own status: 128 and the
+  signal number when a signal killed it, and 254 in place of 255. The input
+  of werft run goes to the command.
 
   The user has passwordless sudo. Use sudo -n, so a missing grant fails at
   once and does not wait for a password. The image is minimal: install what
   you need, and update the package lists first:
 
-    ssh -F <ssh_config> <id> 'sudo -n apt-get update && sudo -n apt-get install -y curl'
+    werft --json run <id> 'sudo -n apt-get update && sudo -n apt-get install -y curl'
 
-  In tier full, the user's tools load only in an interactive login shell
-  of the user. Run the command through it:
+  In tier full, some tools of the user load only in an interactive shell.
+  Run the command through it:
 
-    ssh -F <ssh_config> <id> '$SHELL -ic "mise ls"'
+    werft --json run <id> '$SHELL -ic "mise ls"'
 
-4. Move files and reach ports
+  Start a server or a desktop app with its input and output detached, or
+  the call does not return:
 
-  The ssh_config also works for scp, tar and port forwards. Copy a
-  directory in, then a file out:
+    werft --json run <id> 'nohup python3 -m http.server 8080 </dev/null >/dev/null 2>&1 &'
+
+4. See and use the desktop
+
+  These commands act on the screen, the keyboard and the mouse of the VM,
+  as a person in front of it does.
+
+    werft --json screenshot <id>
+    werft --json screenshot <id> --region 1280x720+0+100
+    werft --json click <id> 640 360
+    werft --json click <id> 640 360 --button right
+    werft --json click <id> 640 360 --button wheel-down --count 5
+    werft --json key <id> ctrl+shift+t
+    werft --json type <id> 'hello world'
+
+  screenshot saves a PNG file and prints its "path", and the "width" and
+  "height" of the whole screen. Read the file to see it. The files go with
+  the lease: copy one that you need later. --region saves a part of the
+  screen, as <width>x<height>+<x>+<y>; use it to read small text.
+
+  click takes the x and y of a pixel of the whole screen. For a place in a
+  region, add the x and y of the region. When your viewer shows the picture
+  smaller, scale the place up to "width" and "height". --count 2 is a double
+  click. When click warns that the VM leaves vmport on, take a screenshot to
+  see where the click landed. Take a screenshot before you type: the text goes to the window that
+  has the focus, or to a lock screen.
+
+  key presses one or more combinations, one after the other. A key is a
+  character or a name: ctrl, shift, alt, altgr, super, enter, esc, tab,
+  space, backspace, delete, insert, up, down, left, right, home, end,
+  pageup, pagedown, print, menu, f1 to f12. type types a text, and a line
+  break in it presses enter. Both use the keyboard layout of the VM, so you
+  name the character and not the place of its key. Characters need a lease
+  with --desktop; names work in every lease. Never type a password of the
+  user.
+
+  Each command returns shortly after the input reached the VM. An app can
+  take longer to react: take a screenshot to see the result.
+
+5. Move files and reach ports
+
+  The "ssh" value of the lease is a plain ssh command, and its ssh_config
+  also works for scp, tar and port forwards. Copy a directory in, then a
+  file out:
 
     tar -C <dir> -cf - . | ssh -F <ssh_config> <id> 'mkdir -p src && tar -C src -xf -'
     scp -F <ssh_config> <id>:src/result.log .
 
-  Start a server in the VM with its input and output detached, or the ssh
-  call does not return:
-
-    ssh -F <ssh_config> <id> 'nohup python3 -m http.server 8080 </dev/null >/dev/null 2>&1 &'
-
-  To reach a port in the VM, such as that web server on port 8080, forward it
+  To reach a port in the VM, such as a web server on port 8080, forward it
   from a free local port. Other agents may forward ports too, so pick a
   port of your own, such as 18080. With -f the forward runs in the
   background once it is up; ExitOnForwardFailure makes ssh fail when the
@@ -137,21 +184,23 @@ Rules:
 
   Then use http://localhost:18080. The forward ends when the VM reboots.
 
-5. Reboot and power off
+6. Reboot and power off
 
-  The VM may reboot (sudo -n systemctl reboot): the lease keeps its id and
-  its ssh command. Try the ssh command every 5 seconds for up to 5 minutes;
-  if it does not answer by then, release the lease. Start a port forward
-  again after the reboot.
+    werft --json reboot <id>
 
-  Do not power the VM off. You may not start a lease again, and a started
-  lease can get a new address that its ssh command does not know. Release
-  it and take a new lease.
+  The command returns when the VM accepts SSH again and, for a lease taken
+  with --desktop, the desktop is back. The lease keeps its id and its ssh
+  command. Start a port forward again after the reboot. When something
+  blocks the shutdown, such as a package installation, the command waits for
+  it for up to 5 minutes and then exits 7; --force does not wait. Give the
+  call a timeout of at least 30 minutes, or run it in the background. On
+  another error, read the message: it says when to release the lease.
 
-  werft --json leases shows the state of each lease. A lease that is not
-  in state running has no address: release it and take a new lease.
+  werft --json leases shows the state of each lease. A lease in state shut
+  off has no address: werft reboot starts it again. A paused lease does not
+  start again: release it.
 
-6. Watch the time
+7. Watch the time
 
   A lease lives 4 hours, or the --for of the lease call. No timer
   destroys it: the first werft lease, leases, extend, release, reap or
@@ -162,10 +211,11 @@ Rules:
 
   The leases command lists the leases of this user's state directory:
   yours and those of other agents that share it, with id, owner, image,
-  tier, state, address and expiry. An expired lease is gone: extend fails
-  with not_found.
+  tier, state, address and expiry. An expired lease is gone: extend and the
+  commands that use its VM fail with not_found. In the last 10 minutes, these
+  commands print a warning on stderr.
 
-7. Release the lease
+8. Release the lease
 
     werft --json release <id>
 
@@ -187,21 +237,26 @@ Exit codes:
   1   failed              unexpected libvirt or SSH error; read the message
   2   usage               wrong command, flag or argument; run werft help <command>
   3   not_found           no such image, tier or lease; run werft --json images or leases
-  4   conflict            a VM is not shut off, or a name exists
+  4   conflict            a VM is in the wrong state, such as a lease that does
+                          not run, or a name exists
   5   needs_confirmation  the command needs --yes; agent commands never do
   6   no_capacity         not enough host memory or disk for a new lease;
                           release a lease of yours, or wait and try again
   7   timeout             no SSH, no address or no libvirt answer in time;
                           after a lease, follow "A lease that fails" above;
-                          after a release, run the release again
+                          after a release, run the release again;
+                          after a reboot, do what the message says
   8   checks_failed       the provision checks failed
-  9   unsupported         the image cannot be leased; take another image
+  9   unsupported         the image cannot be leased: take another image; or
+                          the lease has no desktop: lease with --desktop
   10  secret_unavailable  a secret is not available without a terminal; an
                           encrypted image or --desktop needs the guest
                           password from the keyring or pass: ask the
                           user to unlock what the error names, then
-                          lease again; never print the
+                          run the command again; never print the
                           password or ask for it yourself
+  11  command_failed      the command of werft run exited non-zero; its own
+                          status is in "exit_code"
 
 On error, the --json document is:
   {"error": {"kind": "<kind>", "message": "<text>"}}

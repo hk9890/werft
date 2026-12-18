@@ -38,6 +38,8 @@ The host is the user's workstation. Its build VMs are every domain not named `we
   `internal/lease/reap.go`). With your real state directory they can release a lease of another
   agent that expired; run them with an isolated state directory
   ([Isolate config and state](#isolate-config-and-state)).
+- Run `run`, `screenshot`, `click`, `key`, `type` and `reboot` only on a lease you took. They act on
+  that lease alone and reap nothing, so they are safe with your real state directory.
 - Run `start`, `stop`, `snapshot`, `reset`, `migrate`, `prepare`, `provision` and `seal` only on a
   domain named `werft-test-*`.
 - Run `images --prune` only with an isolated state directory. With your real one it deletes the

@@ -224,25 +224,53 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	if e.View != nil {
 		e.View(l.Domain)
 	}
-	r := (&pipeline.Run{Ctx: e.Ctx, Sleep: e.Sleep}).Init()
-	if rec.LUKS {
-		if err = steps.TypeDiskPassword(r.Ctx, e.H, l.Domain, password, r.Sleep, e.Out); err != nil {
-			return l, err
-		}
-	}
-	if l.Address, err = address(e, r, l.Domain, rec.Systemd); err != nil {
+	r := guestRun(e, l, rec)
+	if err = connect(e, r, &l, rec, password, nil); err != nil || !o.Desktop {
 		return l, err
 	}
+	if err := os.WriteFile(desktopFile(e, l.ID), nil, 0o600); err != nil {
+		return l, failure.Wrap(failure.Failed, err, "mark lease %s as a desktop lease", l.ID)
+	}
+	e.printf("Logging %s in to the desktop of %s", l.User, l.Domain)
+	r.SetSecret(pipeline.GuestPassword, guestPassword)
+	return l, steps.Desktop(r)
+}
+
+// desktopFile is there when lease id was made with Desktop: Reboot then waits
+// for the desktop again.
+func desktopFile(e Env, id string) string { return filepath.Join(e.Dir.Lease(id), "desktop") }
+
+// guestRun is a run of steps in the guest of l, a lease of rec.
+func guestRun(e Env, l Lease, rec image.Record) *pipeline.Run {
+	return (&pipeline.Run{
+		Ctx: e.Ctx, Sleep: e.Sleep, H: e.H, Shell: e.Shell(l.SSHConfig), Out: e.Out,
+		Domain: l.Domain, User: l.User, Families: e.Families, Family: rec.Family, GuestDir: e.GuestDir,
+		Addr: guest.Addr{User: l.User, Host: l.ID},
+	}).Init()
+}
+
+// connect brings the started lease l up to its first SSH login: it types the
+// disk password of a LUKS image, finds the address, writes it to the
+// ssh_config and waits for sshd. before are the DHCP leases of the domain
+// before its start: none for a new domain.
+func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string, before []virt.DHCPLease) (err error) {
+	if rec.LUKS {
+		if err := steps.TypeDiskPassword(r.Ctx, e.H, l.Domain, password, r.Sleep, e.Out); err != nil {
+			return err
+		}
+	}
+	if l.Address, err = address(e, r, l.Domain, rec.Systemd, before); err != nil {
+		return err
+	}
 	addr := guest.Addr{User: l.User, Host: l.Address}
-	if err = guest.WriteHostConfig(l.SSHConfig, l.ID, addr, l.Key); err != nil {
-		return l, failure.Wrap(failure.Failed, err, "write %s", l.SSHConfig)
+	if err := guest.WriteHostConfig(l.SSHConfig, l.ID, addr, l.Key); err != nil {
+		return failure.Wrap(failure.Failed, err, "write %s", l.SSHConfig)
 	}
 	e.printf("Waiting up to %v for SSH at %s", BootTimeout, addr)
-	shell := e.Shell(l.SSHConfig)
 	var said string
 	err = r.PollLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() bool {
 		var stderr bytes.Buffer
-		ok := shell.Run(r.Ctx, guest.Addr{User: l.User, Host: l.ID}, "true", nil, io.Discard, &stderr) == nil
+		ok := r.Shell.Run(r.Ctx, r.Addr, "true", nil, io.Discard, &stderr) == nil
 		said = lastLine(stderr.String())
 		return ok
 	})
@@ -252,15 +280,7 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	if rec.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
 		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", rec.Image)
 	}
-	if err != nil || !o.Desktop {
-		return l, err
-	}
-	e.printf("Logging %s in to the desktop of %s", l.User, l.Domain)
-	r.H, r.Shell, r.Out = e.H, shell, e.Out
-	r.Domain, r.User, r.Families, r.Family, r.GuestDir = l.Domain, l.User, e.Families, rec.Family, e.GuestDir
-	r.Addr = guest.Addr{User: l.User, Host: l.ID}
-	r.SetSecret(pipeline.GuestPassword, guestPassword)
-	return l, steps.Desktop(r)
+	return err
 }
 
 // desktopPassword reads the guest password of a desktop lease of rec, an
@@ -276,7 +296,7 @@ func desktopPassword(e Env, rec image.Record, spec secret.Spec) (string, error) 
 		return "", failure.Wrap(failure.KindOf(err), err, "--desktop unlocks the keyring with the guest password, and no recipe names a keyring item or pass entry for it, so only a terminal gives it; add guest_password.keyring or guest_password.pass to the recipe config.toml gives %s", rec.Image)
 	}
 	if err != nil {
-		return "", failure.Wrap(failure.KindOf(err), err, "--desktop unlocks the keyring with the guest password of %s; %s; then lease again; do not print or ask for the password yourself", rec.Name, unlockHint(spec))
+		return "", failure.Wrap(failure.KindOf(err), err, "--desktop unlocks the keyring with the guest password of %s; %s; then run the command again; do not print or ask for the password yourself", rec.Name, unlockHint(spec))
 	}
 	return v, nil
 }
@@ -298,7 +318,7 @@ func diskPassword(e Env, rec image.Record) (string, error) {
 		return "", failure.Wrap(failure.KindOf(err), err, "%s has an encrypted disk, and its record names no keyring item and no pass entry, so only a terminal gives the password; seal it again with guest_password.keyring or guest_password.pass in the recipe of %s", rec.Name, rec.Image)
 	}
 	if err != nil {
-		return "", failure.Wrap(failure.KindOf(err), err, "%s has an encrypted disk; %s; then lease again; do not print or ask for the password yourself", rec.Name, unlockHint(spec))
+		return "", failure.Wrap(failure.KindOf(err), err, "%s has an encrypted disk; %s; then run the command again; do not print or ask for the password yourself", rec.Name, unlockHint(spec))
 	}
 	return v, console.Typeable(v)
 }
@@ -514,9 +534,11 @@ func committed(h virt.Hypervisor) (uint64, error) {
 }
 
 // address is vsock/<cid> when the guest has SSH over AF_VSOCK, else the IPv4
-// DHCP lease of its MAC. Known limit: a lease or seal keeps trying the first
-// DHCP lease of a guest that takes a second one during boot.
-func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error) {
+// DHCP lease of its MAC that the guest took or renewed after before was
+// read: libvirt keeps the leases of an earlier boot. Known limit: a lease or
+// seal keeps trying the address it found first for a guest that takes a
+// second one during boot.
+func address(e Env, r *pipeline.Run, domain string, systemd int, before []virt.DHCPLease) (string, error) {
 	if systemd >= guest.VsockSystemd {
 		cid, _ := virt.DomainAddresses(e.H, domain)
 		if cid == "" {
@@ -527,8 +549,8 @@ func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error)
 	e.printf("Waiting up to %v for a DHCP lease of %s", BootTimeout, domain)
 	var ip string
 	err := r.Poll(BootTimeout, 2*time.Second, "no DHCP lease for "+domain, func() bool {
-		if _, ips := virt.DomainAddresses(e.H, domain); len(ips) > 0 {
-			ip = ips[0]
+		if now, err := virt.DomainLeases(e.H, domain); err == nil {
+			ip = virt.CurrentIP(virt.NewLeases(before, now))
 		}
 		return ip != ""
 	})

@@ -42,6 +42,7 @@ built-in family. It is the same as this table:
 detect = "grep -qx 'ID=ubuntu' /etc/os-release"   # shell test in the guest; exit 0 = this family
 session = "gnome-shell"                            # process of the user's desktop session; "" = no desktop
 autologin = "gdm"                                  # "gdm" or "": the guest logs its user in by itself
+keep_awake = "gsettings set org.gnome.desktop.session idle-delay 0"
 ```
 
 - `detect` is required. werft runs it in the guest: as the guest user in `detect-guest`, and as
@@ -52,6 +53,8 @@ autologin = "gdm"                                  # "gdm" or "": the guest logs
 - `autologin = "gdm"` makes the `autologin` step turn on GDM automatic login. Without it, the guest logs its user in by itself, and `autologin` does
   nothing. On a guest of the family without GDM, such as Ubuntu Server, `autologin` and
   `lease --desktop` fail with `unsupported`.
+- `keep_awake` is a shell command that stops the screen from locking or going blank. `lease --desktop`
+  runs it once in the desktop session of the guest user. Without it, werft changes nothing.
 - A `[families.<name>]` table adds a family. A table with the name `ubuntu` replaces the built-in
   family.
 - A guest that matches no `detect` probe has no family: the steps with a `family` key skip, and
@@ -94,10 +97,10 @@ directory, `~/.local/state/werft/` or `$XDG_STATE_HOME/werft/`:
 | Path | Holds |
 |---|---|
 | `images.toml` | one record per stock version; no password |
-| `leases/<id>/` | the key pair and the `ssh_config` of a lease; removed on release |
+| `leases/<id>/` | the key pair, the `ssh_config`, the screenshots and, with `--desktop`, the `desktop` marker of a lease; removed on release |
 | `id_ed25519`, `ssh_config` | the werft key and the `ssh_config` for build VMs |
 | `logs/` | one log per `provision` run |
-| `evidence/` | the last screen of each lease that did not boot, the newest ones only |
+| `evidence/` | the last screen of each lease that did not boot or come back from a reboot, the newest ones only |
 | `locks/` | lock files |
 
 A lease belongs to the state directory it was made with. `leases`, `extend`, `reap` and

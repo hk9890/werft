@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"net"
+	"strings"
 	"testing"
+	"time"
 
 	golibvirt "github.com/digitalocean/go-libvirt"
 	"github.com/digitalocean/go-libvirt/socket"
@@ -17,6 +19,7 @@ import (
 
 const (
 	remoteProgram        = 0x20008086
+	qemuProgram          = 0x20008087
 	procConnectOpen      = 1
 	procConnectClose     = 2
 	procDomainLookup     = 23
@@ -31,6 +34,8 @@ var png = []byte("\x89PNG\r\n\x1a\nimage data")
 type fakeDaemon struct {
 	conn net.Conn
 	end  func(d *fakeDaemon, serial uint32)
+	// monitor is the reply of QEMU to each monitor command.
+	monitor string
 }
 
 func (d *fakeDaemon) send(proc, typ, serial, status uint32, payload []byte) {
@@ -51,6 +56,10 @@ func (d *fakeDaemon) serve() {
 		body := make([]byte, binary.BigEndian.Uint32(head[0:4])-28)
 		if _, err := io.ReadFull(d.conn, body); err != nil {
 			return
+		}
+		if binary.BigEndian.Uint32(head[4:8]) == qemuProgram {
+			d.send(binary.BigEndian.Uint32(head[12:16]), socket.Reply, binary.BigEndian.Uint32(head[20:24]), socket.StatusOK, xdrString(d.monitor))
+			continue
 		}
 		proc, serial := binary.BigEndian.Uint32(head[12:16]), binary.BigEndian.Uint32(head[20:24])
 		switch proc {
@@ -95,8 +104,14 @@ func streamError(d *fakeDaemon, serial uint32) {
 
 func adapterOn(t *testing.T, end func(*fakeDaemon, uint32)) *Adapter {
 	t.Helper()
+	return adapterTo(t, &fakeDaemon{end: end})
+}
+
+func adapterTo(t *testing.T, d *fakeDaemon) *Adapter {
+	t.Helper()
 	client, server := net.Pipe()
-	go (&fakeDaemon{conn: server, end: end}).serve()
+	d.conn = server
+	go d.serve()
 	l := golibvirt.NewWithDialer(dialers.NewAlreadyConnected(client))
 	if err := l.Connect(); err != nil {
 		t.Fatalf("connect to fake daemon: %v", err)
@@ -150,5 +165,65 @@ func TestScreenshotFailsOnALibvirtError(t *testing.T) {
 	_, err := adapterOn(t, streamError).Screenshot("vm1", io.Discard)
 	if !failure.Is(err, failure.Conflict) {
 		t.Errorf("Screenshot error = %v (%s), want conflict", err, failure.KindOf(err))
+	}
+}
+
+func neverEnd(*fakeDaemon, uint32) {}
+
+// dials is a redial that gives an adapter on a daemon that ends its stream as
+// the next of ends, and counts them.
+func dials(t *testing.T, n *int, ends ...func(*fakeDaemon, uint32)) func() (*Adapter, error) {
+	return func() (*Adapter, error) {
+		end := ends[*n]
+		*n++
+		return adapterOn(t, end), nil
+	}
+}
+
+func shortTimeout(t *testing.T) {
+	old := screenshotTimeout
+	screenshotTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { screenshotTimeout = old })
+}
+
+// TestScreenshotDialsAgainWhenAStreamHangs: a screenshot that never ends
+// costs one connection, not the one of the adapter.
+func TestScreenshotDialsAgainWhenAStreamHangs(t *testing.T) {
+	shortTimeout(t)
+	a, n := adapterOn(t, neverEnd), 0
+	a.redial = dials(t, &n, neverEnd, endOfStream)
+	var out bytes.Buffer
+	mime, err := a.Screenshot("vm1", &out)
+	if err != nil || mime != "image/png" || !bytes.Equal(out.Bytes(), png) || n != 2 {
+		t.Errorf("Screenshot = %q, %v, %d bytes after %d connections, want the picture of the second", mime, err, out.Len(), n)
+	}
+}
+
+func TestScreenshotGivesUpWhenEveryStreamHangs(t *testing.T) {
+	shortTimeout(t)
+	a, n := adapterOn(t, neverEnd), 0
+	a.redial = dials(t, &n, neverEnd, neverEnd, neverEnd)
+	if _, err := a.Screenshot("vm1", io.Discard); !failure.Is(err, failure.Timeout) || n != screenshotTries {
+		t.Errorf("Screenshot = %v after %d connections, want timeout after %d", err, n, screenshotTries)
+	}
+}
+
+func TestScreenshotOnItsOwnConnectionKeepsTheErrorKind(t *testing.T) {
+	a, n := adapterOn(t, neverEnd), 0
+	a.redial = dials(t, &n, streamError)
+	if _, err := a.Screenshot("vm1", io.Discard); !failure.Is(err, failure.Conflict) || n != 1 {
+		t.Errorf("Screenshot = %v after %d connections, want conflict after one", err, n)
+	}
+}
+
+// TestPointerReportsWhatQEMURefuses: libvirt gives an error of QEMU as a
+// reply, not as an error of its own.
+func TestPointerReportsWhatQEMURefuses(t *testing.T) {
+	if err := adapterTo(t, &fakeDaemon{monitor: `{"return":{},"id":"libvirt-1"}`}).MovePointer("vm1", 1, 2); err != nil {
+		t.Errorf("MovePointer = %v", err)
+	}
+	refused := adapterTo(t, &fakeDaemon{monitor: `{"id":"libvirt-1","error":{"class":"GenericError","desc":"no such button"}}`})
+	if err := refused.PressButton("vm1", "side", true); !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "no such button") {
+		t.Errorf("PressButton = %v, want the error of QEMU", err)
 	}
 }

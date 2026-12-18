@@ -60,6 +60,18 @@ func Disks(d *libvirtxml.Domain) []Disk {
 	return out
 }
 
+// HasTablet says whether d has a tablet, the input device that puts the
+// pointer at a place and not only moves it.
+func HasTablet(d *libvirtxml.Domain) bool {
+	return d.Devices != nil && slices.ContainsFunc(d.Devices.Inputs, func(i libvirtxml.DomainInput) bool { return i.Type == "tablet" })
+}
+
+// VMPortOff says whether d turns vmport off. With vmport on, the VMware
+// mouse of a guest can take the pointer from the tablet.
+func VMPortOff(d *libvirtxml.Domain) bool {
+	return d.Features != nil && d.Features.VMPort != nil && d.Features.VMPort.State == "off"
+}
+
 type Loader struct {
 	Path     string
 	Type     string

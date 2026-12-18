@@ -36,6 +36,8 @@ var completers = map[string]string{
 	"lease-id": "_werft_leases",
 	"command":  "_werft_commands",
 	"shell":    "(zsh)",
+	// What only the caller knows gets no completion.
+	"x": " ", "y": " ", "combination": " ", "shell-command": " ", "text": " ",
 }
 
 // argToken is one bracket group of command.args: "<name>", "<name>..."

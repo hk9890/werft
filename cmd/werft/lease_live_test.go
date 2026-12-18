@@ -148,7 +148,53 @@ func TestLeaseLive(t *testing.T) {
 
 	releaseOwnerLive(t, h, "agent-ls-own", docs[2:])
 
+	driveLease(t, h, second)
+
 	leaseLifetime(t, h, second)
+}
+
+// driveLease uses the lease of doc through werft run, key, screenshot and
+// reboot. Control: the boot id stays between two runs without a reboot, and
+// the guest blocks the first shutdown for some seconds, so the reboot has to
+// wait for it.
+func driveLease(t *testing.T, h virt.Hypervisor, doc map[string]any) {
+	t.Helper()
+	id, _ := doc["id"].(string)
+	name, _ := doc["domain"].(string)
+	const bootID = "cat /proc/sys/kernel/random/boot_id"
+	ran := werftJSON(t, 0, "run", id, bootID)
+	if again := werftJSON(t, 0, "run", id, bootID); again["stdout"] != ran["stdout"] || ran["stdout"] == "" {
+		t.Errorf("boot id = %v, then %v without a reboot", ran, again)
+	}
+	if failed := werftJSON(t, 11, "run", id, "echo out; exit 3"); failed["exit_code"] != 3.0 || failed["stdout"] != "out\n" {
+		t.Errorf("run of a failing command = %v", failed)
+	}
+	werftJSON(t, 0, "key", id, "enter")
+	werftJSON(t, 9, "type", id, "x")
+	shot := werftJSON(t, 0, "screenshot", id)
+	if path, _ := shot["path"].(string); !strings.HasPrefix(path, filepath.Dir(doc["key"].(string))) || shot["width"] == 0.0 {
+		t.Errorf("screenshot = %v, want a file in the lease directory", shot)
+	}
+
+	werftJSON(t, 0, "run", id, "sudo -n systemd-run --quiet systemd-inhibit --what=shutdown --mode=block --who=werft-test sleep 20 && sleep 1")
+	var out, errOut bytes.Buffer
+	c := &cli{stdout: &out, stderr: &errOut, dial: dialLibvirt, sleep: time.Sleep}
+	var back map[string]any
+	if code := c.run([]string{"--json", "reboot", id}); code != 0 || json.Unmarshal(out.Bytes(), &back) != nil {
+		t.Fatalf("reboot exited %d\nstdout: %s\nstderr: %s", code, out.String(), errOut.String())
+	}
+	if !strings.Contains(errOut.String(), "blocks the shutdown") || !strings.Contains(errOut.String(), "werft-test") {
+		t.Errorf("stderr of reboot = %q, want the wait for the block", errOut.String())
+	}
+	if back["ssh"] != doc["ssh"] || back["state"] != "running" {
+		t.Errorf("reboot = %v, want the same ssh command", back)
+	}
+	if now := leaseSSH(t, doc["ssh"].(string), bootID); now == strings.TrimSpace(fmt.Sprint(ran["stdout"])) {
+		t.Errorf("the boot id is still %s after the reboot", now)
+	}
+	if s, err := h.DomainState(name); err != nil || s != virt.StateRunning {
+		t.Errorf("%s is %v, %v after the reboot", name, s, err)
+	}
 }
 
 // parallelLeases runs werft lease with each of args at the same time, and
