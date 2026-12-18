@@ -27,6 +27,10 @@ var (
 	// of Seal, and the public key of the seal run as $3.
 	//go:embed seal-tcp.sh
 	SealTCP string
+	// Keymap is a gjs script that prints the keys that type each character
+	// of its argument in the running desktop session.
+	//go:embed keymap.js
+	Keymap string
 )
 
 // Helpers are the files the upload step puts into the guest directory.

@@ -100,10 +100,10 @@ func TestFamilies(t *testing.T) {
 	if got := c.Families.Names(); !reflect.DeepEqual(got, []string{"omarchy", "ubuntu"}) {
 		t.Errorf("Names = %q", got)
 	}
-	if c, err = config.Load(write(t, "[families.ubuntu]\ndetect = \"true\"\n")); err != nil {
+	if c, err = config.Load(write(t, "[families.ubuntu]\ndetect = \"true\"\nkeep_awake = \"xset s off\"\n")); err != nil {
 		t.Fatal(err)
 	}
-	if got := c.Families["ubuntu"]; got != (config.Family{Detect: "true"}) {
+	if got := c.Families["ubuntu"]; got != (config.Family{Detect: "true", KeepAwake: "xset s off"}) {
 		t.Errorf("replaced ubuntu = %+v", got)
 	}
 	if got := config.Default().Families["ubuntu"]; got.Detect == "true" {

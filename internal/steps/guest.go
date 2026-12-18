@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
@@ -69,7 +70,35 @@ func Desktop(r *pipeline.Run) error {
 			return failure.Wrap(failure.KindOf(err), err, "log in to the desktop: %s", e.Name)
 		}
 	}
-	return nil
+	if keep := r.Families[r.Family].KeepAwake; keep != "" {
+		if err := r.Exec(guest.SessionCommand(keep), nil); err != nil {
+			r.Printf("warning: the desktop of %s can lock its screen when idle: %v", r.Domain, err)
+		}
+	}
+	return WaitVariables(r)
+}
+
+// SessionRuns says whether the user of r has a desktop session now. A guest
+// family without one has none.
+func SessionRuns(r *pipeline.Run) bool {
+	process, err := desktopSession(r)
+	return err == nil && r.Probe(sessionProbe(process))
+}
+
+// variablesTimeout is how long WaitVariables waits.
+const variablesTimeout = 30 * time.Second
+
+// WaitVariables waits until the desktop session gave its variables to the
+// systemd user manager, where guest.SessionCommand reads them. The session
+// process runs some seconds before that. A desktop that never gives them is
+// no failure: a command then runs without them. The error is an interrupt.
+func WaitVariables(r *pipeline.Run) error {
+	err := r.Poll(variablesTimeout, time.Second, "no display", func() bool { return r.Probe(guest.SessionArgv("true")) })
+	if failure.Is(err, failure.Timeout) {
+		r.Printf("warning: the desktop session of %s names no display to its user manager, so werft run cannot start desktop apps there", r.Domain)
+		return nil
+	}
+	return err
 }
 
 // systemdVersion prints the major systemd version of the guest.
@@ -327,13 +356,15 @@ func (WaitSession) Run(r *pipeline.Run) error {
 	if err != nil {
 		return err
 	}
-	probe := `pgrep -u "$(id -u)" -x ` + guest.Quote(process)
+	probe := sessionProbe(process)
 	if err := r.Poll(sessionTimeout, pollInterval, fmt.Sprintf("no desktop session of %s came up in %s", r.User, r.Domain), func() bool { return r.Probe(probe) }); err != nil {
 		return err
 	}
 	r.Printf("Desktop session is up in %s", r.Domain)
 	return nil
 }
+
+func sessionProbe(process string) string { return `pgrep -u "$(id -u)" -x ` + guest.Quote(process) }
 
 // desktopSession is the session process of the guest family of r.
 func desktopSession(r *pipeline.Run) (string, error) {

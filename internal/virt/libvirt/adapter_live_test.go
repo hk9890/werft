@@ -232,7 +232,7 @@ func checkRunningDomain(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
 		t.Errorf("screenshot = %q, %d bytes", mime, img.Len())
 	}
 	const keyLeftShift = 42
-	livetest.Must(t, h.SendKey(g.Name, []uint32{keyLeftShift}), "send key")
+	livetest.Must(t, h.SendKey(g.Name, []uint32{keyLeftShift}, 0), "send key")
 }
 
 func checkDHCPLease(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {

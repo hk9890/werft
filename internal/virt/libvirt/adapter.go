@@ -2,11 +2,13 @@ package libvirt
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"strings"
 	"syscall"
+	"time"
 
 	golibvirt "github.com/digitalocean/go-libvirt"
 	"libvirt.org/go/libvirtxml"
@@ -18,6 +20,9 @@ import (
 // Adapter implements virt.Hypervisor over one go-libvirt connection.
 type Adapter struct {
 	l *golibvirt.Libvirt
+	// redial opens the connection of one screenshot; nil takes the
+	// screenshot on l.
+	redial func() (*Adapter, error)
 }
 
 var _ virt.Hypervisor = (*Adapter)(nil)
@@ -588,7 +593,61 @@ func first(s golibvirt.OptString) string {
 	return s[0]
 }
 
+// screenshotTimeout is how long one try of a screenshot gets; one takes a
+// second or two on a large screen. Tests shorten it.
+var screenshotTimeout = 10 * time.Second
+
+// screenshotTries is how many tries a screenshot gets.
+const screenshotTries = 3
+
+// Screenshot takes the screenshot on a connection of its own. The end of a
+// go-libvirt stream can deadlock its connection for good, about once in some
+// hundred screenshots, and then even Close blocks. A try that hangs leaves
+// its connection behind until the process ends, and the next try dials again.
 func (a *Adapter) Screenshot(domain string, w io.Writer) (string, error) {
+	if a.redial == nil {
+		return a.screenshot(domain, w)
+	}
+	for range screenshotTries {
+		own, err := a.redial()
+		if err != nil {
+			return "", failure.Wrap(failure.Failed, err, "screenshot of %s", domain)
+		}
+		shot := own.screenshotAsync(domain)
+		select {
+		case s := <-shot:
+			if s.err != nil {
+				return "", s.err
+			}
+			if _, err := w.Write(s.data); err != nil {
+				return "", failure.Wrap(failure.Failed, err, "screenshot of %s", domain)
+			}
+			return s.mime, nil
+		case <-time.After(screenshotTimeout):
+		}
+	}
+	return "", failure.New(failure.Timeout, "screenshot of %s: libvirt sent none in %d tries of %v", domain, screenshotTries, screenshotTimeout)
+}
+
+type shot struct {
+	data []byte
+	mime string
+	err  error
+}
+
+// screenshotAsync takes one screenshot and then closes the connection of a.
+func (a *Adapter) screenshotAsync(domain string) <-chan shot {
+	out := make(chan shot, 1)
+	go func() {
+		var buf bytes.Buffer
+		mime, err := a.screenshot(domain, &buf)
+		out <- shot{data: buf.Bytes(), mime: mime, err: err}
+		_ = a.Close()
+	}()
+	return out
+}
+
+func (a *Adapter) screenshot(domain string, w io.Writer) (string, error) {
 	d, err := a.dom(domain)
 	if err != nil {
 		return "", err
@@ -648,12 +707,54 @@ func imageMIME(head []byte) string {
 	return "application/octet-stream"
 }
 
-func (a *Adapter) SendKey(domain string, keycodes []uint32) error {
+func (a *Adapter) SendKey(domain string, keycodes []uint32, hold time.Duration) error {
 	d, err := a.dom(domain)
 	if err != nil {
 		return err
 	}
-	return a.wrap(a.l.DomainSendKey(d, uint32(golibvirt.KeycodeSetLinux), 0, keycodes, 0), "send key to %s", domain)
+	return a.wrap(a.l.DomainSendKey(d, uint32(golibvirt.KeycodeSetLinux), uint32(hold.Milliseconds()), keycodes, 0), "send key to %s", domain)
+}
+
+func (a *Adapter) MovePointer(domain string, x, y uint32) error {
+	return a.pointer(domain, axis("x", x), axis("y", y))
+}
+
+func (a *Adapter) PressButton(domain string, button virt.Button, down bool) error {
+	return a.pointer(domain, map[string]any{"type": "btn", "data": map[string]any{"button": button, "down": down}})
+}
+
+func axis(name string, value uint32) map[string]any {
+	return map[string]any{"type": "abs", "data": map[string]any{"axis": name, "value": value}}
+}
+
+// pointer sends input events through the QEMU monitor: libvirt has a call
+// for keys and none for a pointer. libvirt marks the domain as tainted by a
+// custom monitor command, which changes nothing in how it runs.
+func (a *Adapter) pointer(domain string, events ...map[string]any) error {
+	d, err := a.dom(domain)
+	if err != nil {
+		return err
+	}
+	cmd, err := json.Marshal(map[string]any{"execute": "input-send-event", "arguments": map[string]any{"events": events}})
+	if err != nil {
+		return failure.Wrap(failure.Failed, err, "send pointer input to %s", domain)
+	}
+	reply, err := a.l.QEMUDomainMonitorCommand(d, string(cmd), 0)
+	if err != nil {
+		return a.wrap(err, "send pointer input to %s", domain)
+	}
+	var result struct {
+		Error *struct {
+			Desc string `json:"desc"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal([]byte(reply), &result); err != nil {
+		return failure.Wrap(failure.Failed, err, "send pointer input to %s", domain)
+	}
+	if result.Error != nil {
+		return failure.New(failure.Failed, "send pointer input to %s: %s", domain, result.Error.Desc)
+	}
+	return nil
 }
 
 func (a *Adapter) AttachDevice(domain, xml string) error {

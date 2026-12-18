@@ -20,6 +20,9 @@ const (
 	ChecksFailed      Kind = "checks_failed"
 	Unsupported       Kind = "unsupported"
 	SecretUnavailable Kind = "secret_unavailable"
+	// CommandFailed is a command that werft run started in a lease, and that
+	// exited non-zero.
+	CommandFailed Kind = "command_failed"
 )
 
 // Error is an error with a kind. The message of a wrapped error follows the

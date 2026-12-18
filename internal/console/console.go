@@ -165,11 +165,11 @@ func Type(h virt.Hypervisor, domain, s string) error {
 	}
 	for _, r := range s {
 		chord, _ := Chord(r)
-		if err := h.SendKey(domain, chord); err != nil {
+		if err := h.SendKey(domain, chord, 0); err != nil {
 			return failure.New(failure.KindOf(err), "could not type at the console of %s", domain)
 		}
 	}
-	if err := h.SendKey(domain, []uint32{keyEnter}); err != nil {
+	if err := h.SendKey(domain, []uint32{keyEnter}, 0); err != nil {
 		return failure.New(failure.KindOf(err), "could not type at the console of %s", domain)
 	}
 	return nil
@@ -181,10 +181,15 @@ func Type(h virt.Hypervisor, domain, s string) error {
 // up yet, such as "Display output is not active.". It fails when data does
 // not decode.
 func Dark(data []byte) (bool, error) {
-	img, err := decode(data)
+	img, err := Decode(data)
 	if err != nil {
 		return false, err
 	}
+	return DarkImage(img), nil
+}
+
+// DarkImage is Dark of a decoded screenshot.
+func DarkImage(img image.Image) bool {
 	b := img.Bounds()
 	lit := image.Rectangle{}
 	var ink color.RGBA64
@@ -198,12 +203,12 @@ func Dark(data []byte) (bool, error) {
 			if lit.Empty() {
 				ink = c
 			} else if c != ink {
-				return false, nil
+				return false
 			}
 			lit = lit.Union(image.Rect(x, y, x+1, y+1))
 		}
 	}
-	return lit.Empty() || ink == placeholderInk && placeholderLine(b, lit), nil
+	return lit.Empty() || ink == placeholderInk && placeholderLine(b, lit)
 }
 
 // placeholderInk is the gray of the QEMU placeholder text.
@@ -232,10 +237,11 @@ const (
 // Wake presses Left Shift, as a person does to wake a blanked screen; the key
 // types nothing.
 func Wake(h virt.Hypervisor, domain string) error {
-	return h.SendKey(domain, []uint32{keyLeftShift})
+	return h.SendKey(domain, []uint32{keyLeftShift}, 0)
 }
 
-func decode(data []byte) (image.Image, error) {
+// Decode decodes a PNG or PPM screenshot.
+func Decode(data []byte) (image.Image, error) {
 	if bytes.HasPrefix(data, []byte("P6")) {
 		return decodePPM(data)
 	}

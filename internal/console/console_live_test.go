@@ -27,7 +27,7 @@ func TestDarkAndWakeLive(t *testing.T) {
 	// The Linux console blanks after one minute without input, and a key
 	// press unblanks it, as a login screen does after its idle delay.
 	g.Run(`printf '\033[9;1]' >/dev/tty1`)
-	img, err := decode(waitFor(t, h, g.Name, true, 65*time.Second, 2*time.Minute))
+	img, err := Decode(waitFor(t, h, g.Name, true, 65*time.Second, 2*time.Minute))
 	livetest.Must(t, err, "decode the screen of the blanked display")
 	if !lit(img) {
 		t.Fatal("the blanked display is all black, not the QEMU placeholder")

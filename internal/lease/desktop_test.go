@@ -96,6 +96,9 @@ func TestStartDesktopLogsInOnUbuntu(t *testing.T) {
 	if !strings.Contains(unlock, "/tmp/werft-provision/unlock-keyring.js") || sh.stdin[unlock] != "gpw\n" {
 		t.Errorf("unlock = %q with stdin %q, want the helper with the guest password", unlock, sh.stdin[unlock])
 	}
+	if sh.ran("idle-delay 0") == "" {
+		t.Errorf("commands = %q, want the idle lock turned off", sh.cmds)
+	}
 	doc, err := json.Marshal(l)
 	must(t, err)
 	if strings.Contains(string(doc), "gpw") || strings.Contains(out.String(), "gpw") {
@@ -104,6 +107,38 @@ func TestStartDesktopLogsInOnUbuntu(t *testing.T) {
 	for _, c := range sh.cmds {
 		if strings.Contains(c, "gpw") {
 			t.Errorf("the guest password is on a command line: %q", c)
+		}
+	}
+}
+
+// failing is a guest where each command that holds part fails.
+type failing struct {
+	*desktopShell
+	part string
+}
+
+func (s failing) Run(ctx context.Context, a guest.Addr, cmd string, in io.Reader, stdout, stderr io.Writer) error {
+	if strings.Contains(cmd, s.part) {
+		return &guest.ExitError{Code: 1}
+	}
+	return s.desktopShell.Run(ctx, a, cmd, in, stdout, stderr)
+}
+
+// TestStartDesktopWarns: a desktop that keeps its idle lock, or names no
+// display, is still a lease.
+func TestStartDesktopWarns(t *testing.T) {
+	for part, want := range map[string]string{"idle-delay": "can lock its screen", "WAYLAND_DISPLAY-": "names no display"} {
+		f := world(t)
+		sh := &desktopShell{session: true}
+		e := desktopEnv(t, f, sh)
+		var out bytes.Buffer
+		e.Out = &out
+		e.Shell = func(string) guest.Shell { return failing{sh, part} }
+		e.Secrets, e.Terminal = store{"service=werft username=tester": "gpw"}, noTerminal{}
+		_, err := lease.Start(e, record(), lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword})
+		must(t, err)
+		if n := strings.Count(out.String(), "warning:"); n != 1 || !strings.Contains(out.String(), want) {
+			t.Errorf("output = %q, want one warning with %q", out.String(), want)
 		}
 	}
 }
@@ -160,6 +195,9 @@ func TestStartDesktopOnOmarchy(t *testing.T) {
 	rec.Family = "omarchy"
 	if _, err := lease.Start(e, rec, lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword}); err != nil {
 		t.Fatal(err)
+	}
+	if c := sh.ran("idle-delay"); c != "" {
+		t.Errorf("a family without keep_awake got %q", c)
 	}
 	if c := sh.ran("AutomaticLoginEnable"); c != "" {
 		t.Errorf("an Omarchy lease wrote the GDM file: %q", c)

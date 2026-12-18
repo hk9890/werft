@@ -6,6 +6,7 @@ A lease is a disposable VM on a thin overlay of a [stock image](build-vms.md#sto
 werft images                                 # which images and tiers exist
 werft lease ubuntu-26-04                     # boot a plain lease; returns when SSH answers
 werft lease ubuntu-26-04 --tier full         # boot a lease of the full tier
+werft run <id> 'uname -a'                    # run one command in the VM
 ssh -F ~/.local/state/werft/leases/<id>/ssh_config <id>
 werft release <id>                           # destroy the VM, its disk and its key
 ```
@@ -47,10 +48,36 @@ A lease runs headless: the guest desktop runs, but no window opens on the host.
   `ubuntu`, and needs a lifetime of at least 30 minutes. On another image it fails with
   `unsupported`, and so it does on an image of a family with `autologin = "gdm"` that has no GDM,
   such as Ubuntu Server.
+- With `--desktop`, the screen of an Ubuntu lease does not lock or go blank when nobody uses it. For
+  another guest family, set [`keep_awake`](configuration.md#guest-families).
 - On a guest with systemd 255, such as Ubuntu 24.04, `--desktop` prints a warning and goes on: the
   password goes to a network address whose SSH host key werft cannot check.
 
 [Configuration, "Passwords"](configuration.md#passwords) says where the guest password comes from.
+
+## Use the VM
+
+```sh
+werft run <id> 'ls -l'                           # one quoted command, in the desktop session when there is one
+werft screenshot <id>                            # save the screen as a PNG file and print its path
+werft click <id> 640 360                         # click at a pixel of the screen
+werft key <id> ctrl+shift+t                      # press keys
+werft type <id> 'hello world'                    # type a text
+werft reboot <id>                                # restart the VM; returns when it is back
+```
+
+- `run` exits with `command_failed` (exit code 11) when the command in the VM fails.
+- `run` returns when the output of the command ends. Start a desktop app with its input and output
+  detached: `werft run <id> 'gnome-text-editor </dev/null >/dev/null 2>&1 &'`.
+- `screenshot`, `click`, `key` and `type` work from the host, so the login screen and the boot screen
+  show too.
+- Screenshots are in the lease directory. `release` removes them with the lease.
+- `type`, and `key` with a character, use the keyboard layout of the VM. They need a desktop session
+  with `gjs` and GTK 4 in the VM, else they fail with `unsupported`.
+- `click` needs a tablet input device in the VM. virt-manager adds one to a new VM by itself.
+- `reboot` waits up to 5 minutes for what blocks a shutdown, such as a package installation.
+  `--force` does not wait. It also starts a lease that is shut off. For an encrypted image, `reboot` types the disk password as `lease` does.
+- These commands refuse an expired lease, and warn in the last 10 minutes before the expiry.
 
 ## Encrypted images
 

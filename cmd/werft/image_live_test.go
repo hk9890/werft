@@ -396,6 +396,9 @@ func TestSeal255Live(t *testing.T) {
 			t.Errorf("the two leases have the %s %q and %q, want two different ones", what, pair[0], pair[1])
 		}
 	}
+	// On systemd 255 root can shut down past a block, so this is the guest where
+	// werft reboot itself has to wait.
+	driveLease(t, h, docs[1])
 	startRepairsTheAddress(t, docs[0])
 }
 

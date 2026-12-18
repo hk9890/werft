@@ -328,8 +328,10 @@ func tcpCredentials(key Key) string {
 	return "      <entry>io.systemd.credential.binary:tmpfiles.extra=" + encode([]byte(lines)) + "</entry>\n"
 }
 
-// domainXML has a VNC display without a listener, for screenshots, and more
-// PCIe ports than its devices take, for hot-plugged ones.
+// domainXML has a VNC display without a listener, for screenshots, a tablet
+// for the pointer, and no vmport, whose VMware mouse would take the pointer
+// from the tablet, as virt-manager makes a VM. It has more PCIe ports than
+// its devices take, for hot-plugged ones.
 func (g *Guest) domainXML(disk, vars, credentials, vsock string) string {
 	return fmt.Sprintf(`<domain type='kvm'>
   <name>%s</name>
@@ -341,7 +343,7 @@ func (g *Guest) domainXML(disk, vars, credentials, vsock string) string {
     <nvram format='qcow2'>%s</nvram>
     <smbios mode='sysinfo'/>
   </os>
-  <features><acpi/></features>
+  <features><acpi/><vmport state='off'/></features>
   <sysinfo type='smbios'>
     <oemStrings>
 %s    </oemStrings>
@@ -355,6 +357,7 @@ func (g *Guest) domainXML(disk, vars, credentials, vsock string) string {
     <controller type='pci' index='0' model='pcie-root'/>
 %s    <interface type='network'><source network='default'/><model type='virtio'/></interface>
 %s    <serial type='file'><source path='%s'/></serial>
+    <input type='tablet' bus='usb'/>
     <graphics type='vnc'><listen type='none'/></graphics>
     <video><model type='virtio'/></video>
   </devices>

@@ -83,6 +83,8 @@ A lease that started but did not boot (no address, no SSH answer, SIGINT) is rel
 When the lease failed by itself, werft saves the screen of the domain before the release
 (`lease.saveScreen` in `internal/lease/evidence.go`).
 
+- A lease that does not come back from `werft reboot` gets its screen saved the same way, and stays:
+  release it after you looked at it.
 - Get the path from the error: `its last screen is in <path>` (`error.message` under `--json`).
   When the screenshot failed, the error says `no last screen saved:` and why.
 - Before the screenshot, werft tries to press Left Shift, and waits `lease.WakePause` when the key

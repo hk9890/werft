@@ -258,7 +258,7 @@ func TestGuestDevices(t *testing.T) {
 	if _, err := f.DefineDomain(vmXML); err != nil {
 		t.Fatal(err)
 	}
-	mustKind(t, f.SendKey("vm1", []uint32{28}), failure.Conflict)
+	mustKind(t, f.SendKey("vm1", []uint32{28}, 0), failure.Conflict)
 	if err := f.StartDomain("vm1"); err != nil {
 		t.Fatal(err)
 	}
@@ -267,7 +267,7 @@ func TestGuestDevices(t *testing.T) {
 	if mime, err := f.Screenshot("vm1", &buf); err != nil || mime != "image/png" || buf.String() != "png" {
 		t.Errorf("screenshot = %q %q %v", mime, buf.String(), err)
 	}
-	if err := f.SendKey("vm1", []uint32{42, 30}); err != nil {
+	if err := f.SendKey("vm1", []uint32{42, 30}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if got := f.SentKeys("vm1"); !reflect.DeepEqual(got, [][]uint32{{42, 30}}) {

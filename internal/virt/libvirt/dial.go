@@ -25,5 +25,5 @@ func Dial() (*Adapter, error) {
 	if err := l.ConnectToURI(golibvirt.QEMUSystem); err != nil {
 		return nil, fmt.Errorf("connect to qemu:///system: %w", err)
 	}
-	return &Adapter{l: l}, nil
+	return &Adapter{l: l, redial: Dial}, nil
 }

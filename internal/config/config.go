@@ -49,6 +49,10 @@ type Family struct {
 	// /etc/gdm3/custom.conf, and empty when the guest logs its user in by
 	// itself.
 	Autologin string `toml:"autologin"`
+	// KeepAwake is a shell command that stops the desktop session of a lease
+	// from locking or blanking its screen when nobody uses it. Empty means
+	// that werft changes nothing.
+	KeepAwake string `toml:"keep_awake"`
 }
 
 // Families maps a family name to its family.
@@ -57,7 +61,10 @@ type Families map[string]Family
 // builtinFamilies returns a new map on each call, because the TOML decoder
 // writes the [families] tables of config.toml into it.
 func builtinFamilies() Families {
-	return Families{"ubuntu": {Detect: "grep -qx 'ID=ubuntu' /etc/os-release", Session: "gnome-shell", Autologin: "gdm"}}
+	return Families{"ubuntu": {
+		Detect: "grep -qx 'ID=ubuntu' /etc/os-release", Session: "gnome-shell", Autologin: "gdm",
+		KeepAwake: "gsettings set org.gnome.desktop.session idle-delay 0",
+	}}
 }
 
 // Names are the family names, sorted.

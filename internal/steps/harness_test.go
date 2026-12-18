@@ -282,12 +282,12 @@ func (h *recorder) DetachDevice(domain, xml string) error {
 	return h.Fake.DetachDevice(domain, xml)
 }
 
-func (h *recorder) SendKey(domain string, keys []uint32) error {
+func (h *recorder) SendKey(domain string, keys []uint32, hold time.Duration) error {
 	h.w.add(fmt.Sprintf("SendKey %s %v", domain, keys))
 	if len(keys) == 1 && keys[0] == keyEnter {
 		h.w.shell.locked = false
 	}
-	return h.Fake.SendKey(domain, keys)
+	return h.Fake.SendKey(domain, keys, hold)
 }
 
 func (h *recorder) DHCPLeases(network, mac string) ([]virt.DHCPLease, error) {

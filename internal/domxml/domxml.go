@@ -60,6 +60,12 @@ func Disks(d *libvirtxml.Domain) []Disk {
 	return out
 }
 
+// HasTablet says whether d has a tablet, the input device that puts the
+// pointer at a place and not only moves it.
+func HasTablet(d *libvirtxml.Domain) bool {
+	return d.Devices != nil && slices.ContainsFunc(d.Devices.Inputs, func(i libvirtxml.DomainInput) bool { return i.Type == "tablet" })
+}
+
 type Loader struct {
 	Path     string
 	Type     string

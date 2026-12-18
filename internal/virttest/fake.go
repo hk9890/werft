@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"libvirt.org/go/libvirtxml"
 
@@ -47,6 +48,7 @@ type domain struct {
 	metadata   map[string]string
 	snapshots  []snapshot
 	keys       [][]uint32
+	pointer    []string
 	devices    []string
 	screenshot []byte
 	screenMIME string
@@ -176,6 +178,17 @@ func (f *Fake) SentKeys(domain string) [][]uint32 {
 	defer f.mu.Unlock()
 	if d, ok := f.domains[domain]; ok {
 		return slices.Clone(d.keys)
+	}
+	return nil
+}
+
+// PointerEvents is every pointer event sent to the domain, in order: "move
+// <x> <y>", or "<button> true" for a press and "<button> false" for a release.
+func (f *Fake) PointerEvents(domain string) []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if d, ok := f.domains[domain]; ok {
+		return slices.Clone(d.pointer)
 	}
 	return nil
 }
@@ -1083,7 +1096,7 @@ func (f *Fake) Screenshot(domain string, w io.Writer) (string, error) {
 	return d.screenMIME, nil
 }
 
-func (f *Fake) SendKey(domain string, keycodes []uint32) error {
+func (f *Fake) SendKey(domain string, keycodes []uint32, _ time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.record("SendKey", domain); err != nil {
@@ -1094,6 +1107,28 @@ func (f *Fake) SendKey(domain string, keycodes []uint32) error {
 		return err
 	}
 	d.keys = append(d.keys, slices.Clone(keycodes))
+	return nil
+}
+
+func (f *Fake) MovePointer(domain string, x, y uint32) error {
+	return f.pointer("MovePointer", domain, fmt.Sprintf("move %d %d", x, y))
+}
+
+func (f *Fake) PressButton(domain string, button virt.Button, down bool) error {
+	return f.pointer("PressButton", domain, fmt.Sprintf("%s %v", button, down))
+}
+
+func (f *Fake) pointer(method, domain, event string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if err := f.record(method, domain); err != nil {
+		return err
+	}
+	d, err := f.running(domain)
+	if err != nil {
+		return err
+	}
+	d.pointer = append(d.pointer, event)
 	return nil
 }
 

@@ -724,7 +724,7 @@ func TestStartWithALockedKeyringTellsWhatToDo(t *testing.T) {
 	if !failure.Is(err, failure.SecretUnavailable) {
 		t.Fatalf("Start = %v, want secret_unavailable", err)
 	}
-	for _, want := range []string{"ask the user to unlock the login keyring", "service=werft username=tester", "then lease again", "do not print or ask for the password yourself"} {
+	for _, want := range []string{"ask the user to unlock the login keyring", "service=werft username=tester", "then run the command again", "do not print or ask for the password yourself"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %q, want it to say %q", err, want)
 		}
@@ -742,7 +742,7 @@ func TestStartWithALockedPasswordStoreTellsWhatToDo(t *testing.T) {
 	if !failure.Is(err, failure.SecretUnavailable) {
 		t.Fatalf("Start = %v, want secret_unavailable", err)
 	}
-	for _, want := range []string{"ask the user to unlock the password store", "pass show werft/guest-password once", "then lease again", "do not print or ask for the password yourself"} {
+	for _, want := range []string{"ask the user to unlock the password store", "pass show werft/guest-password once", "then run the command again", "do not print or ask for the password yourself"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error = %q, want it to say %q", err, want)
 		}

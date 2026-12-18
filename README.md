@@ -36,7 +36,7 @@ To build from source, see [CONTRIBUTING.md](CONTRIBUTING.md).
 ```sh
 werft images                       # which images and tiers exist
 werft lease ubuntu-26-04           # boot a plain lease; prints its id and ssh command when SSH answers
-ssh -F ~/.local/state/werft/leases/<id>/ssh_config <id>
+werft run <id> 'uname -a'          # run a command in it
 werft release <id>                 # destroy the VM, its disk and its key
 ```
 
