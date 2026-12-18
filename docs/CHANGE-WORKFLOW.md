@@ -19,7 +19,7 @@ Call the Skill tool with `tasks:tasks-core` before you touch an issue.
 
 - The store is the central store `werft`; `taskmgr where` resolves it from this checkout.
 - Run `taskmgr update <id> --status in_progress` before the first implementation edit.
-- Run `taskmgr close <id> --reason "<PR URL>"` after the PR merges.
+- Close the issue after the PR merges, by the closing rules in `taskmgr guide progress`.
 
 ## Commits
 
@@ -56,5 +56,5 @@ Before you treat a session as finished:
 
 - Every PR of the session is merged, or handed to the user with its URL.
 - No worktree of the session is left under `.claude/worktrees/`: `git worktree list`.
-- Every issue of the session has its status: `closed` with the PR URL, or `open` with a note on
-  what is left.
+- Every issue of the session has its status: `closed` by the same rules, or not closed, with a
+  comment on what is left.
