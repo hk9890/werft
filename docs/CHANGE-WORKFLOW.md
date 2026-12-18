@@ -56,5 +56,5 @@ Before you treat a session as finished:
 
 - Every PR of the session is merged, or handed to the user with its URL.
 - No worktree of the session is left under `.claude/worktrees/`: `git worktree list`.
-- Every issue of the session has its status: `closed` by the same rules, or not closed, with a
-  comment on what is left.
+- Every issue of the session is closed as [Issues](#issues) says, or has a comment on what is
+  left.
