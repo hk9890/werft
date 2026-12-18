@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -78,6 +80,22 @@ func usable(e Env, id string) (Lease, error) {
 	return l, nil
 }
 
+// Run runs cmd through the login shell of the user of the running lease l,
+// with the variables of its desktop session when it has one. exit is the
+// status of cmd, nil when the connection failed and nobody knows it. A
+// status other than 0 is the error kind command_failed.
+func Run(e Env, l Lease, cmd string, stdin io.Reader, stdout, stderr io.Writer) (exit *int, err error) {
+	err = e.Shell(l.SSHConfig).Run(e.Ctx, guest.Addr{User: l.User, Host: l.ID}, guest.SessionCommand(cmd), stdin, stdout, stderr)
+	var failed *guest.ExitError
+	switch {
+	case err == nil:
+		return new(int), nil
+	case errors.As(err, &failed):
+		return &failed.Code, failure.New(failure.CommandFailed, "the command in lease %s exited with status %d", l.ID, failed.Code)
+	}
+	return nil, failure.Wrap(failure.Failed, err, "the connection to lease %s failed, so the command may or may not have run to its end", l.ID)
+}
+
 const (
 	// inhibitorTimeout is how long Reboot waits for what blocks a shutdown.
 	inhibitorTimeout = 5 * time.Minute
@@ -87,8 +105,8 @@ const (
 )
 
 // Reboot powers the VM of lease id off from inside, starts it, and returns
-// when it accepts an SSH login and, when a desktop session ran before, that
-// session is back. It starts the domain anew in place of a reboot in the
+// when it accepts an SSH login and, for a lease made with Desktop, its
+// desktop session is back. It starts the domain anew in place of a reboot in the
 // guest: the VM is then known to be off before anything looks for the new
 // boot, and the disk password of a LUKS image can be typed. The ssh command
 // of the lease stays the same. The lease stays also when the reboot fails. A
@@ -116,9 +134,9 @@ func Reboot(e Env, id string, force bool) (Lease, error) {
 		return Lease{}, failure.New(failure.Conflict, "the VM of lease %s is %s, and werft reboot starts only a VM that runs or is off; %s", id, l.State, nextStep(l))
 	}
 	r := guestRun(e, l, rec)
-	desktop := false
+	_, err = os.Stat(desktopFile(e, id))
+	desktop := err == nil
 	if l.State == virt.StateRunning.String() {
-		desktop = steps.SessionRuns(r)
 		if !force {
 			if err := waitUnblocked(r); err != nil {
 				return Lease{}, err

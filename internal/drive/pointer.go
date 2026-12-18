@@ -1,6 +1,7 @@
 package drive
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/hk9890/werft/internal/domxml"
@@ -21,8 +22,9 @@ const (
 )
 
 // Click moves the pointer to the pixel x, y of the screen of domain and
-// clicks button count times.
-func Click(h virt.Hypervisor, domain string, x, y int, button virt.Button, count int, sleep func(time.Duration)) error {
+// clicks button count times. warn gets a note when the click can land
+// elsewhere.
+func Click(h virt.Hypervisor, domain string, x, y int, button virt.Button, count int, sleep func(time.Duration), warn func(string)) error {
 	text, err := h.DomainXML(domain, false)
 	if err != nil {
 		return err
@@ -33,6 +35,9 @@ func Click(h virt.Hypervisor, domain string, x, y int, button virt.Button, count
 	}
 	if !domxml.HasTablet(d) {
 		return failure.New(failure.Unsupported, "%s has no tablet input device, so a click cannot name a place on its screen; add one to the build VM and seal it again", domain)
+	}
+	if !domxml.VMPortOff(d) {
+		warn(fmt.Sprintf("%s does not turn vmport off, so its VMware mouse can take the pointer and the click can land elsewhere; take a screenshot to see where it landed, and set <vmport state='off'/> in the build VM and seal it again", domain))
 	}
 	width, height, err := screenSize(h, domain)
 	if err != nil {

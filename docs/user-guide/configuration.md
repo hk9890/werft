@@ -97,7 +97,7 @@ directory, `~/.local/state/werft/` or `$XDG_STATE_HOME/werft/`:
 | Path | Holds |
 |---|---|
 | `images.toml` | one record per stock version; no password |
-| `leases/<id>/` | the key pair, the `ssh_config` and the screenshots of a lease; removed on release |
+| `leases/<id>/` | the key pair, the `ssh_config`, the screenshots and, with `--desktop`, the `desktop` marker of a lease; removed on release |
 | `id_ed25519`, `ssh_config` | the werft key and the `ssh_config` for build VMs |
 | `logs/` | one log per `provision` run |
 | `evidence/` | the last screen of each lease that did not boot or come back from a reboot, the newest ones only |

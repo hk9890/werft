@@ -66,6 +66,12 @@ func HasTablet(d *libvirtxml.Domain) bool {
 	return d.Devices != nil && slices.ContainsFunc(d.Devices.Inputs, func(i libvirtxml.DomainInput) bool { return i.Type == "tablet" })
 }
 
+// VMPortOff says whether d turns vmport off. With vmport on, the VMware
+// mouse of a guest can take the pointer from the tablet.
+func VMPortOff(d *libvirtxml.Domain) bool {
+	return d.Features != nil && d.Features.VMPort != nil && d.Features.VMPort.State == "off"
+}
+
 type Loader struct {
 	Path     string
 	Type     string

@@ -190,7 +190,7 @@ func TestRebootCommand(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	log := filepath.Join(t.TempDir(), "log")
-	fakeSSH(t, "*ListInhibitors*) echo asked >>"+log+"; echo '{\"data\":[[]]}'; exit 0;;\n*poweroff*) echo off >>"+log+"; exit 255;;\n*pgrep*) echo session >>"+log+"; exit 0;;\n*) exit 0;;")
+	fakeSSH(t, "*ListInhibitors*) echo asked >>"+log+"; echo '{\"data\":[[]]}'; exit 0;;\n*poweroff*) echo off >>"+log+"; exit 255;;\n*) exit 0;;")
 	lh := newLifecycleHost(t)
 	setClock(t, time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC))
 	name := addLease(t, lh, "abc123", clock())
@@ -205,8 +205,8 @@ func TestRebootCommand(t *testing.T) {
 		args []string
 		want string
 	}{
-		{[]string{"--json", "reboot", "abc123"}, "session\nasked\noff\n"},
-		{[]string{"--json", "reboot", "abc123", "--force"}, "session\noff\n"},
+		{[]string{"--json", "reboot", "abc123"}, "asked\noff\n"},
+		{[]string{"--json", "reboot", "abc123", "--force"}, "off\n"},
 	} {
 		_ = os.Remove(log)
 		lh.fake.SetState(name, virt.StateRunning)

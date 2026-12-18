@@ -228,10 +228,17 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	if err = connect(e, r, &l, rec, password, nil); err != nil || !o.Desktop {
 		return l, err
 	}
+	if err := os.WriteFile(desktopFile(e, l.ID), nil, 0o600); err != nil {
+		return l, failure.Wrap(failure.Failed, err, "mark lease %s as a desktop lease", l.ID)
+	}
 	e.printf("Logging %s in to the desktop of %s", l.User, l.Domain)
 	r.SetSecret(pipeline.GuestPassword, guestPassword)
 	return l, steps.Desktop(r)
 }
+
+// desktopFile is there when lease id was made with Desktop: Reboot then waits
+// for the desktop again.
+func desktopFile(e Env, id string) string { return filepath.Join(e.Dir.Lease(id), "desktop") }
 
 // guestRun is a run of steps in the guest of l, a lease of rec.
 func guestRun(e Env, l Lease, rec image.Record) *pipeline.Run {

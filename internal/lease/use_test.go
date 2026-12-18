@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -68,6 +69,47 @@ func TestRunning(t *testing.T) {
 	}
 }
 
+// runShell answers every command with err, and keeps the command.
+type runShell struct {
+	err error
+	cmd string
+}
+
+func (s *runShell) Run(_ context.Context, _ guest.Addr, cmd string, _ io.Reader, stdout, _ io.Writer) error {
+	s.cmd = cmd
+	_, _ = io.WriteString(stdout, "out")
+	return s.err
+}
+
+// TestRun: the status of the command decides the error kind, and a dropped
+// connection has no status.
+func TestRun(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{up: true})
+	l, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
+	must(t, err)
+	for name, tt := range map[string]struct {
+		err  error
+		exit *int
+		kind failure.Kind
+	}{
+		"success":         {nil, new(int), ""},
+		"failure":         {&guest.ExitError{Code: 3}, func() *int { n := 3; return &n }(), failure.CommandFailed},
+		"lost connection": {errors.New("connection reset"), nil, failure.Failed},
+	} {
+		sh := &runShell{err: tt.err}
+		e.Shell = func(string) guest.Shell { return sh }
+		var out bytes.Buffer
+		exit, err := lease.Run(e, l, "make test", nil, &out, io.Discard)
+		if (exit == nil) != (tt.exit == nil) || exit != nil && *exit != *tt.exit || (tt.kind == "") != (err == nil) || tt.kind != "" && !failure.Is(err, tt.kind) {
+			t.Errorf("%s: Run = %v, %v, want %v, %s", name, exit, err, tt.exit, tt.kind)
+		}
+		if out.String() != "out" || !strings.Contains(sh.cmd, "make test") || !strings.Contains(sh.cmd, "show-environment") {
+			t.Errorf("%s: command %q gave %q, want the command in the session with its output", name, sh.cmd, out.String())
+		}
+	}
+}
+
 // rebootShell is the guest of a lease. A power-off command drops the
 // connection and leaves its domain in state after. An inhibitor blocks a
 // shutdown for the next blocked questions, or for good when it is negative;
@@ -81,8 +123,12 @@ type rebootShell struct {
 	session bool
 	// noDisplay is how many times the session has not named its display yet.
 	noDisplay int
-	dead      bool
-	cmds      []string
+	// inhibitors replaces the answer to the inhibitor question; listFails
+	// makes the question fail.
+	inhibitors string
+	listFails  bool
+	dead       bool
+	cmds       []string
 }
 
 const (
@@ -100,6 +146,11 @@ func (s *rebootShell) Run(_ context.Context, _ guest.Addr, cmd string, _ io.Read
 		}
 		s.f.SetState(s.domain, s.after)
 		return errors.New("connection closed")
+	case strings.Contains(cmd, "ListInhibitors") && s.listFails:
+		_, _ = io.WriteString(stderr, "Failed to connect to bus")
+		return &guest.ExitError{Code: 1}
+	case strings.Contains(cmd, "ListInhibitors") && s.inhibitors != "":
+		_, _ = io.WriteString(stdout, s.inhibitors)
 	case strings.Contains(cmd, "ListInhibitors"):
 		if s.blocked != 0 {
 			s.blocked--
@@ -168,11 +219,13 @@ func TestReboot(t *testing.T) {
 	}
 }
 
-// TestRebootWaitsForTheDesktop: a lease whose session ran before gets it back
-// before the reboot returns.
+// TestRebootWaitsForTheDesktop: a lease made with Desktop gets its session
+// back before the reboot returns.
 func TestRebootWaitsForTheDesktop(t *testing.T) {
 	sh := &rebootShell{session: true, noDisplay: 3}
 	e, l, out := rebootable(t, sh, "")
+	// The file that a Desktop lease leaves in its directory.
+	must(t, os.WriteFile(filepath.Join(e.Dir.Lease(l.ID), "desktop"), nil, 0o600))
 	_, err := lease.Reboot(e, l.ID, false)
 	must(t, err)
 	if !strings.Contains(out.String(), "Desktop session is up") || sh.noDisplay != 0 {
@@ -330,5 +383,26 @@ func TestRebootFails(t *testing.T) {
 	}
 	if _, err := sh.f.Domain(l.Domain); err != nil {
 		t.Errorf("the lease is gone after a failed reboot: %v", err)
+	}
+
+	sh = &rebootShell{}
+	e, l, _ = rebootable(t, sh, "")
+	sh.f.FailOn("StartDomain", failure.New(failure.Failed, "no memory"))
+	if _, err := lease.Reboot(e, l.ID, false); !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "did not start") || !strings.Contains(err.Error(), "werft reboot "+l.ID+" again") {
+		t.Errorf("a start that fails = %v, want failed that names the next reboot", err)
+	}
+	if _, err := sh.f.Domain(l.Domain); err != nil {
+		t.Errorf("the lease is gone after a failed start: %v", err)
+	}
+
+	for name, sh := range map[string]*rebootShell{"no answer": {listFails: true}, "an odd answer": {inhibitors: `{"type":"a(ssssuu)","data":[[["shutdown","x"]]]}`}} {
+		e, l, _ := rebootable(t, sh, "")
+		before, ran := len(sh.f.Calls()), len(sh.cmds)
+		if _, err := lease.Reboot(e, l.ID, false); !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "what blocks its shutdown; nothing changed") {
+			t.Errorf("%s about inhibitors = %v, want failed that says nothing changed", name, err)
+		}
+		if c := calls(sh.f, before); len(c) != 0 || slices.ContainsFunc(sh.cmds[ran:], func(c string) bool { return strings.Contains(c, "poweroff") }) {
+			t.Errorf("%s about inhibitors made the calls %v and ran %q", name, c, sh.cmds[ran:])
+		}
 	}
 }

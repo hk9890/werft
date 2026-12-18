@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"image"
@@ -92,18 +91,8 @@ func (c *cli) cmdRun(args []string) error {
 	if c.json {
 		stdout, stderr = &out, &errOut
 	}
-	err = e.Shell(l.SSHConfig).Run(e.Ctx, guest.Addr{User: l.User, Host: l.ID}, guest.SessionCommand(fs.Arg(1)), c.stdin, stdout, stderr)
-	doc := ranJSON{Stdout: out.String(), Stderr: errOut.String()}
-	var exit *guest.ExitError
-	switch {
-	case err == nil:
-		doc.ExitCode = new(int)
-	case errors.As(err, &exit):
-		doc.ExitCode = &exit.Code
-		err = failure.New(failure.CommandFailed, "the command in lease %s exited with status %d", l.ID, exit.Code)
-	default:
-		err = failure.Wrap(failure.Failed, err, "the connection to lease %s failed, so the command may or may not have run to its end", l.ID)
-	}
+	exit, err := lease.Run(e, l, fs.Arg(1), c.stdin, stdout, stderr)
+	doc := ranJSON{ExitCode: exit, Stdout: out.String(), Stderr: errOut.String()}
 	if err != nil {
 		doc.Error = errorDoc(err)
 		err = resultWritten{err}
@@ -203,7 +192,8 @@ func (c *cli) cmdClick(args []string) error {
 		return err
 	}
 	defer done()
-	if err := drive.Click(e.H, l.Domain, x, y, virt.Button(*button), *count, e.Sleep); err != nil {
+	warn := func(note string) { c.progress("warning: %s", note) }
+	if err := drive.Click(e.H, l.Domain, x, y, virt.Button(*button), *count, e.Sleep, warn); err != nil {
 		return err
 	}
 	c.sent(l)

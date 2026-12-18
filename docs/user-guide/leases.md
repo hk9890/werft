@@ -66,18 +66,15 @@ werft type <id> 'hello world'                    # type a text
 werft reboot <id>                                # restart the VM; returns when it is back
 ```
 
-- `run` exits with `command_failed` (exit code 11) when the command in the VM fails.
-- `run` returns when the output of the command ends. Start a desktop app with its input and output
-  detached: `werft run <id> 'gnome-text-editor </dev/null >/dev/null 2>&1 &'`.
+- `werft guide` gives the exit codes and the rules an agent follows with these commands.
 - `screenshot`, `click`, `key` and `type` work from the host, so they also reach a login screen, a
   lock screen, and the boot screen while `reboot` runs.
 - Screenshots are in the lease directory. `release` removes them with the lease.
-- `type`, and `key` with a character, use the keyboard layout of the VM. They need a desktop session
-  with `gjs` and GTK 4 in the VM, else they fail with `unsupported`.
-- `click` needs a tablet input device in the VM. virt-manager adds one to a new VM by itself.
-- `reboot` waits up to 5 minutes for what blocks a shutdown, such as a package installation.
-  `--force` does not wait. It also starts a lease that is shut off. For an encrypted image, `reboot` types the disk password as `lease` does.
-- These commands refuse an expired lease, and warn in the last 10 minutes before the expiry.
+- `type`, and `key` with a character, need a desktop session with `gjs` and GTK 4 in the VM.
+- `click` needs a tablet input device in the VM. It warns when the VM leaves vmport on, because the
+  click can land elsewhere; `<vmport state='off'/>` turns it off. virt-manager sets both for a new VM.
+- `reboot` also starts a lease that is shut off. For an encrypted image, it types the disk password as
+  `lease` does.
 
 ## Encrypted images
 

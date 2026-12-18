@@ -89,13 +89,6 @@ func KeepAwake(r *pipeline.Run) error {
 	return nil
 }
 
-// SessionRuns says whether the user of r has a desktop session now. A guest
-// family without one has none.
-func SessionRuns(r *pipeline.Run) bool {
-	process, err := desktopSession(r)
-	return err == nil && r.Probe(sessionProbe(process))
-}
-
 // variablesTimeout is how long WaitVariables waits.
 const variablesTimeout = 30 * time.Second
 

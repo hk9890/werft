@@ -33,8 +33,14 @@ func must(t *testing.T, err error) {
 // running is a running domain vm with the given devices and a screen.
 func running(t *testing.T, devices string, screen []byte) *virttest.Fake {
 	t.Helper()
+	return runningWith(t, "<features><vmport state='off'/></features>", devices, screen)
+}
+
+// runningWith is running with the features of the domain.
+func runningWith(t *testing.T, features, devices string, screen []byte) *virttest.Fake {
+	t.Helper()
 	f := virttest.New()
-	_, err := f.DefineDomain("<domain type='kvm'><name>vm</name><devices>" + devices + "</devices></domain>")
+	_, err := f.DefineDomain("<domain type='kvm'><name>vm</name>" + features + "<devices>" + devices + "</devices></domain>")
 	must(t, err)
 	must(t, f.StartDomain("vm"))
 	f.SetScreenshot("vm", "image/png", screen)
@@ -56,6 +62,11 @@ func picture(t *testing.T, w, h, x, y int) []byte {
 }
 
 func noSleep(time.Duration) {}
+
+// noWarning fails t on a warning.
+func noWarning(t *testing.T) func(string) {
+	return func(note string) { t.Errorf("unexpected warning: %s", note) }
+}
 
 var now = time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC)
 
@@ -117,17 +128,28 @@ func TestScreenshotWakesADarkScreen(t *testing.T) {
 
 func TestClick(t *testing.T) {
 	f := running(t, tablet, picture(t, 200, 100, 1, 1))
-	must(t, drive.Click(f, "vm", 100, 0, virt.ButtonRight, 2, noSleep))
+	must(t, drive.Click(f, "vm", 100, 0, virt.ButtonRight, 2, noSleep, noWarning(t)))
 	want := []string{"move 16465 163", "right true", "right false", "right true", "right false"}
 	if got := f.PointerEvents("vm"); !slices.Equal(got, want) {
 		t.Errorf("events = %q, want %q", got, want)
 	}
 }
 
+// TestClickWarnsWithVMPort: a domain that leaves vmport on gets the click
+// and a warning that it can land elsewhere.
+func TestClickWarnsWithVMPort(t *testing.T) {
+	f := runningWith(t, "", tablet, picture(t, 200, 100, 1, 1))
+	var notes []string
+	must(t, drive.Click(f, "vm", 5, 5, virt.ButtonLeft, 1, noSleep, func(note string) { notes = append(notes, note) }))
+	if len(notes) != 1 || !strings.Contains(notes[0], "vmport state='off'") || len(f.PointerEvents("vm")) != 3 {
+		t.Errorf("warnings %q with events %q, want one warning and the click", notes, f.PointerEvents("vm"))
+	}
+}
+
 func TestClickRefuses(t *testing.T) {
 	f := running(t, tablet, picture(t, 200, 100, 1, 1))
 	for _, p := range [][2]int{{200, 5}, {5, 100}, {-1, 5}, {5, -1}} {
-		if err := drive.Click(f, "vm", p[0], p[1], virt.ButtonLeft, 1, noSleep); !failure.Is(err, failure.Usage) {
+		if err := drive.Click(f, "vm", p[0], p[1], virt.ButtonLeft, 1, noSleep, noWarning(t)); !failure.Is(err, failure.Usage) {
 			t.Errorf("click at %v = %v, want usage", p, err)
 		}
 	}
@@ -135,7 +157,7 @@ func TestClickRefuses(t *testing.T) {
 		t.Errorf("a refused click sent %q", got)
 	}
 	plain := running(t, "<input type='mouse' bus='ps2'/>", picture(t, 200, 100, 1, 1))
-	if err := drive.Click(plain, "vm", 5, 5, virt.ButtonLeft, 1, noSleep); !failure.Is(err, failure.Unsupported) {
+	if err := drive.Click(plain, "vm", 5, 5, virt.ButtonLeft, 1, noSleep, noWarning(t)); !failure.Is(err, failure.Unsupported) {
 		t.Errorf("click without a tablet = %v, want unsupported", err)
 	}
 }

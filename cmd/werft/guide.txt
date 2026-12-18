@@ -149,7 +149,8 @@ Rules:
   click takes the x and y of a pixel of the whole screen. For a place in a
   region, add the x and y of the region. When your viewer shows the picture
   smaller, scale the place up to "width" and "height". --count 2 is a double
-  click. Take a screenshot before you type: the text goes to the window that
+  click. When click warns that the VM leaves vmport on, take a screenshot to
+  see where the click landed. Take a screenshot before you type: the text goes to the window that
   has the focus, or to a lock screen.
 
   key presses one or more combinations, one after the other. A key is a
@@ -187,8 +188,8 @@ Rules:
 
     werft --json reboot <id>
 
-  The command returns when the VM accepts SSH again and, when its desktop
-  ran before, the desktop is back. The lease keeps its id and its ssh
+  The command returns when the VM accepts SSH again and, for a lease taken
+  with --desktop, the desktop is back. The lease keeps its id and its ssh
   command. Start a port forward again after the reboot. When something
   blocks the shutdown, such as a package installation, the command waits for
   it for up to 5 minutes and then exits 7; --force does not wait. Give the
@@ -196,7 +197,8 @@ Rules:
   another error, read the message: it says when to release the lease.
 
   werft --json leases shows the state of each lease. A lease in state shut
-  off has no address: werft reboot starts it again.
+  off has no address: werft reboot starts it again. A paused lease does not
+  start again: release it.
 
 7. Watch the time
 
