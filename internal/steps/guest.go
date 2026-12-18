@@ -70,12 +70,23 @@ func Desktop(r *pipeline.Run) error {
 			return failure.Wrap(failure.KindOf(err), err, "log in to the desktop: %s", e.Name)
 		}
 	}
+	return KeepAwake(r)
+}
+
+// KeepAwake waits for the variables of the desktop session of r, then runs
+// keep_awake of its guest family there: a command such as xset needs the
+// display, and a boot can undo what it set. A keep_awake that fails is no
+// failure. The error is an interrupt.
+func KeepAwake(r *pipeline.Run) error {
+	if err := WaitVariables(r); err != nil {
+		return err
+	}
 	if keep := r.Families[r.Family].KeepAwake; keep != "" {
 		if err := r.Exec(guest.SessionCommand(keep), nil); err != nil {
 			r.Printf("warning: the desktop of %s can lock its screen when idle: %v", r.Domain, err)
 		}
 	}
-	return WaitVariables(r)
+	return nil
 }
 
 // SessionRuns says whether the user of r has a desktop session now. A guest

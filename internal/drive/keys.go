@@ -151,7 +151,7 @@ func (k Keyboard) send(chords [][]uint32) error {
 }
 
 // commandNotFound is the exit status of a shell for a program that is not
-// installed.
+// installed; keymap.js exits with it too when GTK 4 is missing.
 const commandNotFound = 127
 
 // layout is the chords that type each of chars in the desktop session of the
@@ -161,14 +161,20 @@ func (k Keyboard) layout(ctx context.Context, chars []rune) (map[rune][][]uint32
 		return nil, nil
 	}
 	chars = slices.Compact(slices.Sorted(slices.Values(chars)))
+	// Code points, so no argument starts with "-": gjs reads one such as
+	// -cde as its own options and aborts.
+	points := make([]string, len(chars))
+	for i, r := range chars {
+		points[i] = strconv.Itoa(int(r))
+	}
 	var out, stderr bytes.Buffer
-	err := k.Shell.Run(ctx, k.Addr, guest.SessionArgv("gjs", "-c", assets.Keymap, string(chars)), nil, &out, &stderr)
+	err := k.Shell.Run(ctx, k.Addr, guest.SessionArgv("gjs", "-c", assets.Keymap, strings.Join(points, ",")), nil, &out, &stderr)
 	var exit *guest.ExitError
 	if errors.As(err, &exit) && exit.Code == guest.NoSession {
 		return nil, failure.New(failure.Unsupported, "%s has no desktop session that says which keys type a character; lease with --desktop, or press only named keys, such as enter", k.Domain)
 	}
 	if exit != nil && exit.Code == commandNotFound {
-		return nil, failure.New(failure.Unsupported, "%s has no gjs, which says which keys type a character; install gjs and GTK 4 in it, or press only named keys, such as enter", k.Domain)
+		return nil, failure.New(failure.Unsupported, "%s has no gjs or no GTK 4, which say which keys type a character; install gjs and GTK 4 in it, or press only named keys, such as enter", k.Domain)
 	}
 	if err != nil {
 		return nil, failure.Wrap(failure.Failed, err, "ask %s for its keyboard layout: %s", k.Domain, strings.TrimSpace(stderr.String()))

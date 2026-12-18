@@ -26,9 +26,23 @@ func Running(e Env, id string) (Lease, error) {
 		return Lease{}, err
 	}
 	if l.State != virt.StateRunning.String() {
-		return Lease{}, failure.New(failure.Conflict, "the VM of lease %s is %s; werft reboot %s starts it again", id, l.State, id)
+		return Lease{}, failure.New(failure.Conflict, "the VM of lease %s is %s; %s", id, l.State, nextStep(l))
 	}
 	return l, nil
+}
+
+// nextStep says how to get the VM of l running again.
+func nextStep(l Lease) string {
+	if restartable(l.State) {
+		return "werft reboot " + l.ID + " starts it again"
+	}
+	return "release it with werft release " + l.ID + ", and take a new lease"
+}
+
+// restartable says whether Reboot can start a VM in state: one that is off,
+// or that goes off by itself.
+func restartable(state string) bool {
+	return slices.Contains([]string{virt.StateRunning.String(), virt.StateShuttingDown.String(), virt.StateShutOff.String(), virt.StateCrashed.String()}, state)
 }
 
 // usable is the lease id, whatever the state of its VM. An expired lease is
@@ -79,7 +93,8 @@ const (
 // boot, and the disk password of a LUKS image can be typed. The ssh command
 // of the lease stays the same. The lease stays also when the reboot fails. A
 // VM that is off already only starts, so a second Reboot repairs a lease that
-// an interrupted one left off.
+// an interrupted one left off. A paused or suspended VM is refused: it does
+// not go off by itself.
 //
 // Something in the guest can block a shutdown, most often a package
 // installation that a kill would leave half done, so Reboot waits for it.
@@ -97,6 +112,9 @@ func Reboot(e Env, id string, force bool) (Lease, error) {
 	if err != nil {
 		return Lease{}, err
 	}
+	if !restartable(l.State) {
+		return Lease{}, failure.New(failure.Conflict, "the VM of lease %s is %s, and werft reboot starts only a VM that runs or is off; %s", id, l.State, nextStep(l))
+	}
 	r := guestRun(e, l, rec)
 	desktop := false
 	if l.State == virt.StateRunning.String() {
@@ -113,15 +131,21 @@ func Reboot(e Env, id string, force bool) (Lease, error) {
 	if err := waitOff(r, id); err != nil {
 		return Lease{}, err
 	}
+	// libvirt keeps the DHCP leases of the last boot; the new boot renews
+	// one or takes another.
+	before, err := virt.DomainLeases(e.H, l.Domain)
+	if err != nil {
+		return Lease{}, failure.Wrap(failure.KindOf(err), err, "read the DHCP leases of %s; nothing changed since it went off; run werft reboot %s again", l.Domain, id)
+	}
 	e.printf("Booting %s", l.Domain)
 	if err := e.H.StartDomain(l.Domain); err != nil {
 		return Lease{}, failure.Wrap(failure.KindOf(err), err, "%s is off and did not start; run werft reboot %s again, or release it", l.Domain, id)
 	}
 	l.State = virt.StateRunning.String()
-	err = connect(e, r, &l, rec, password)
+	err = connect(e, r, &l, rec, password, before)
 	if err == nil && desktop {
 		if err = (steps.WaitSession{}).Run(r); err == nil {
-			err = steps.WaitVariables(r)
+			err = steps.KeepAwake(r)
 		}
 	}
 	if err != nil {
@@ -202,14 +226,14 @@ func powerOff(r *pipeline.Run) error {
 	return nil
 }
 
-// waitOff waits until the domain of r is shut off. libvirt refuses a start
-// while it still shuts down.
+// waitOff waits until the domain of r is shut off, or crashed. libvirt
+// refuses a start while it still shuts down.
 func waitOff(r *pipeline.Run, id string) error {
 	var stateErr error
 	err := r.Poll(offTimeout, time.Second, r.Domain+" did not shut down", func() bool {
 		var s virt.State
 		s, stateErr = r.H.DomainState(r.Domain)
-		return stateErr != nil || s == virt.StateShutOff
+		return stateErr != nil || s == virt.StateShutOff || s == virt.StateCrashed
 	})
 	if err == nil {
 		err = stateErr

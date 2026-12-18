@@ -96,8 +96,12 @@ func TestStartDesktopLogsInOnUbuntu(t *testing.T) {
 	if !strings.Contains(unlock, "/tmp/werft-provision/unlock-keyring.js") || sh.stdin[unlock] != "gpw\n" {
 		t.Errorf("unlock = %q with stdin %q, want the helper with the guest password", unlock, sh.stdin[unlock])
 	}
-	if sh.ran("idle-delay 0") == "" {
-		t.Errorf("commands = %q, want the idle lock turned off", sh.cmds)
+	keep := slices.IndexFunc(sh.cmds, func(c string) bool { return strings.Contains(c, "idle-delay 0") })
+	display := slices.IndexFunc(sh.cmds, func(c string) bool {
+		return strings.Contains(c, "WAYLAND_DISPLAY") && !strings.Contains(c, "idle-delay")
+	})
+	if keep < 0 || display < 0 || keep < display {
+		t.Errorf("commands = %q, want the idle lock turned off after the wait for the display", sh.cmds)
 	}
 	doc, err := json.Marshal(l)
 	must(t, err)

@@ -69,8 +69,8 @@ werft reboot <id>                                # restart the VM; returns when 
 - `run` exits with `command_failed` (exit code 11) when the command in the VM fails.
 - `run` returns when the output of the command ends. Start a desktop app with its input and output
   detached: `werft run <id> 'gnome-text-editor </dev/null >/dev/null 2>&1 &'`.
-- `screenshot`, `click`, `key` and `type` work from the host, so the login screen and the boot screen
-  show too.
+- `screenshot`, `click`, `key` and `type` work from the host, so they also reach a login screen, a
+  lock screen, and the boot screen while `reboot` runs.
 - Screenshots are in the lease directory. `release` removes them with the lease.
 - `type`, and `key` with a character, use the keyboard layout of the VM. They need a desktop session
   with `gjs` and GTK 4 in the VM, else they fail with `unsupported`.

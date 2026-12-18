@@ -181,6 +181,17 @@ func TestType(t *testing.T) {
 	}
 }
 
+// TestTypeSendsCodePoints: the characters reach gjs as code points, so a
+// text such as "-cd" is no option of gjs.
+func TestTypeSendsCodePoints(t *testing.T) {
+	f := running(t, "", nil)
+	sh := &layoutShell{layout: "45 20,0,0 |\n99 54,0,0 |\n100 40,0,0 |\n"}
+	must(t, keyboard(f, sh).Type(context.Background(), "-cd"))
+	if len(sh.cmds) != 1 || !strings.Contains(sh.cmds[0], " '45,99,100'") {
+		t.Errorf("commands = %q, want the code points as the last argument", sh.cmds)
+	}
+}
+
 // TestTypeWaitsForQEMU: QEMU plays a chord for twice 20 ms per key, and a
 // shorter pause would fill its queue.
 func TestTypeWaitsForQEMU(t *testing.T) {

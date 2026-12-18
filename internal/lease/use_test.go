@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/lease"
@@ -122,7 +123,10 @@ func rebootable(t *testing.T, sh *rebootShell, extra string) (lease.Env, lease.L
 	t.Helper()
 	f := world(t)
 	e := env(t, f, &shell{up: true})
-	must(t, os.WriteFile(e.Dir.Images(), []byte(catalogTOML+"user = \"tester\"\nfamily = \"ubuntu\"\nsystemd = 259\n"+extra), 0o600))
+	if !strings.Contains(extra, "systemd =") {
+		extra += "systemd = 259\n"
+	}
+	must(t, os.WriteFile(e.Dir.Images(), []byte(catalogTOML+"user = \"tester\"\nfamily = \"ubuntu\"\n"+extra), 0o600))
 	l, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
 	must(t, err)
 	sh.f, sh.domain = f, l.Domain
@@ -173,6 +177,53 @@ func TestRebootWaitsForTheDesktop(t *testing.T) {
 	must(t, err)
 	if !strings.Contains(out.String(), "Desktop session is up") || sh.noDisplay != 0 {
 		t.Errorf("output = %q with %d waits for the display left, want both waits", out.String(), sh.noDisplay)
+	}
+	off := slices.IndexFunc(sh.cmds, func(c string) bool { return strings.Contains(c, "poweroff") })
+	if !slices.ContainsFunc(sh.cmds[off:], func(c string) bool { return strings.Contains(c, "idle-delay 0") }) {
+		t.Errorf("commands = %q, want keep_awake again after the boot", sh.cmds)
+	}
+}
+
+// TestRebootOverDHCPTakesTheNewLease: libvirt keeps the DHCP lease of the
+// last boot, so a guest without vsock is reached at the lease it takes after
+// the start.
+func TestRebootOverDHCPTakesTheNewLease(t *testing.T) {
+	sh := &rebootShell{}
+	e, l, _ := rebootable(t, sh, "systemd = 255\n")
+	text, err := sh.f.DomainXML(l.Domain, true)
+	must(t, err)
+	d, err := domxml.Parse(text)
+	must(t, err)
+	mac := domxml.Interfaces(d)[0].MAC
+	sh.f.AddDHCPLease("default", virt.DHCPLease{MAC: mac, IP: "192.168.122.40", Expiry: 100})
+	e.Sleep = func(time.Duration) {
+		if slices.ContainsFunc(sh.f.Calls(), func(c string) bool { return strings.HasPrefix(c, "StartDomain") }) {
+			sh.f.AddDHCPLease("default", virt.DHCPLease{MAC: mac, IP: "192.168.122.41", Expiry: 200})
+		}
+	}
+	got, err := lease.Reboot(e, l.ID, false)
+	must(t, err)
+	config, _ := os.ReadFile(l.SSHConfig)
+	if got.Address != "192.168.122.41" || !strings.Contains(string(config), "HostName 192.168.122.41") {
+		t.Errorf("address = %s with ssh_config:\n%s\nwant the new lease", got.Address, config)
+	}
+}
+
+// TestRebootRefusesAPausedLease: a paused VM does not go off by itself, so
+// reboot and the commands that use the VM name the release instead.
+func TestRebootRefusesAPausedLease(t *testing.T) {
+	sh := &rebootShell{}
+	e, l, _ := rebootable(t, sh, "")
+	sh.f.SetState(l.Domain, virt.StatePaused)
+	if _, err := lease.Running(e, l.ID); !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "werft release "+l.ID) || strings.Contains(err.Error(), "reboot") {
+		t.Errorf("Running of a paused lease = %v, want conflict that names the release", err)
+	}
+	before, ran := len(sh.f.Calls()), len(sh.cmds)
+	if _, err := lease.Reboot(e, l.ID, false); !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "werft release "+l.ID) {
+		t.Errorf("Reboot of a paused lease = %v, want conflict that names the release", err)
+	}
+	if c := calls(sh.f, before); len(c) != 0 || len(sh.cmds) != ran {
+		t.Errorf("a refused reboot made the calls %v and ran %q", c, sh.cmds[ran:])
 	}
 }
 

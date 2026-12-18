@@ -225,7 +225,7 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 		e.View(l.Domain)
 	}
 	r := guestRun(e, l, rec)
-	if err = connect(e, r, &l, rec, password); err != nil || !o.Desktop {
+	if err = connect(e, r, &l, rec, password, nil); err != nil || !o.Desktop {
 		return l, err
 	}
 	e.printf("Logging %s in to the desktop of %s", l.User, l.Domain)
@@ -244,14 +244,15 @@ func guestRun(e Env, l Lease, rec image.Record) *pipeline.Run {
 
 // connect brings the started lease l up to its first SSH login: it types the
 // disk password of a LUKS image, finds the address, writes it to the
-// ssh_config and waits for sshd.
-func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string) (err error) {
+// ssh_config and waits for sshd. before are the DHCP leases of the domain
+// before its start: none for a new domain.
+func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string, before []virt.DHCPLease) (err error) {
 	if rec.LUKS {
 		if err := steps.TypeDiskPassword(r.Ctx, e.H, l.Domain, password, r.Sleep, e.Out); err != nil {
 			return err
 		}
 	}
-	if l.Address, err = address(e, r, l.Domain, rec.Systemd); err != nil {
+	if l.Address, err = address(e, r, l.Domain, rec.Systemd, before); err != nil {
 		return err
 	}
 	addr := guest.Addr{User: l.User, Host: l.Address}
@@ -526,9 +527,11 @@ func committed(h virt.Hypervisor) (uint64, error) {
 }
 
 // address is vsock/<cid> when the guest has SSH over AF_VSOCK, else the IPv4
-// DHCP lease of its MAC. Known limit: a lease or seal keeps trying the first
-// DHCP lease of a guest that takes a second one during boot.
-func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error) {
+// DHCP lease of its MAC that the guest took or renewed after before was
+// read: libvirt keeps the leases of an earlier boot. Known limit: a lease or
+// seal keeps trying the address it found first for a guest that takes a
+// second one during boot.
+func address(e Env, r *pipeline.Run, domain string, systemd int, before []virt.DHCPLease) (string, error) {
 	if systemd >= guest.VsockSystemd {
 		cid, _ := virt.DomainAddresses(e.H, domain)
 		if cid == "" {
@@ -539,8 +542,8 @@ func address(e Env, r *pipeline.Run, domain string, systemd int) (string, error)
 	e.printf("Waiting up to %v for a DHCP lease of %s", BootTimeout, domain)
 	var ip string
 	err := r.Poll(BootTimeout, 2*time.Second, "no DHCP lease for "+domain, func() bool {
-		if _, ips := virt.DomainAddresses(e.H, domain); len(ips) > 0 {
-			ip = ips[0]
+		if now, err := virt.DomainLeases(e.H, domain); err == nil {
+			ip = virt.CurrentIP(virt.NewLeases(before, now))
 		}
 		return ip != ""
 	})
