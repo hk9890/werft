@@ -35,6 +35,20 @@ func TestHolds(t *testing.T) {
 	}
 }
 
+// TestLastLine: the line that names the cause, also when ssh adds its own
+// lines about a proxy that passed back no connection.
+func TestLastLine(t *testing.T) {
+	for _, tt := range []struct{ name, stderr, want string }{
+		{"nothing", "", ""},
+		{"blank lines", "Warning: an earlier line\nPermission denied (publickey). \n\n", "Permission denied (publickey)."},
+		{"no vsock connection", "Failed to connect to vsock:3:22: No such device\r\nmm_receive_fd: recvmsg: expected received 1 got 0\r\nproxy dialer did not pass back a connection\r\n", "Failed to connect to vsock:3:22: No such device"},
+	} {
+		if got := guest.LastLine(tt.stderr); got != tt.want {
+			t.Errorf("%s: LastLine = %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestQuoteSurvivesTheShell(t *testing.T) {
 	for _, s := range []string{"plain", "it's", `a "b" $c \d`, "", "x'y'z"} {
 		out, err := exec.Command("sh", "-c", "printf %s "+guest.Quote(s)).Output()

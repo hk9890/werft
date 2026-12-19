@@ -110,6 +110,8 @@ werft images --prune                         # delete the old versions that no l
 - At systemd 255, `seal` logs in over the network: the guest must get DHCP on a new MAC address and
   allow root login with a key. Its user must have the home `/home/<user>` and the primary group
   `<user>`.
+- When the login of `seal` times out, the error ends with the last line that the last `ssh` try
+  printed, if it printed one, such as `Permission denied (publickey).`.
 - `images --prune` keeps the newest version of each image and tier, and every version a lease uses.
 
 ### Refresh both tiers
