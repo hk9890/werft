@@ -6,6 +6,18 @@ history readable from a checkout with no network.
 Each section is also the text of its release on the
 [GitHub Releases](https://github.com/hk9890/werft/releases) page.
 
+## v0.12.1
+
+- **`werft seal` says why it could not log in.** When the login times
+  out, the error now ends with the last line of ssh, such as
+  `Permission denied (publickey).`. Before, it said only that SSH did
+  not answer. A seal of an encrypted build VM whose SSH server refused
+  the key no longer blames the disk password.
+- **A lease that SSH cannot reach over vsock names the cause.** The error
+  now ends with a line such as `Failed to connect to vsock:5:22:
+  Connection reset by peer`. Before, it ended with `proxy dialer did not
+  pass back a connection`, whatever the cause was.
+
 ## v0.12.0
 
 - **Action required: `werft prepare` refuses a build VM that can log its
