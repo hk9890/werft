@@ -56,12 +56,20 @@ func Holds(err error) (bool, error) {
 	return err == nil, err
 }
 
-// LastLine is the last line of s that is not blank, without its spaces. The
-// last line of ssh's stderr names why a login failed, such as
-// "Permission denied (publickey).".
+// LastLine is the last line of s, the stderr of ssh, that names why a login
+// failed, such as "Permission denied (publickey).", without its spaces. When
+// systemd-ssh-proxy gets no connection, it says why, and ssh then adds two
+// lines of its own that name no cause; LastLine skips them.
 func LastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
+	last := ""
+	for line := range strings.Lines(s) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "mm_receive_fd: ") || line == "proxy dialer did not pass back a connection" {
+			continue
+		}
+		last = line
+	}
+	return last
 }
 
 // Quote makes s one word for a POSIX shell.
