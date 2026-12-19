@@ -55,7 +55,3 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 ### Writing project docs
 
 **MUST read [docs/DOCUMENTING.md](docs/DOCUMENTING.md) before creating or editing ANY Markdown file in this repository.** It carries the local delta to the doc standard.
-
-### Issue tracking
-
-**MUST call the Skill tool with `tasks:tasks-core` and read [docs/CHANGE-WORKFLOW.md](docs/CHANGE-WORKFLOW.md#issues) before filing, claiming, or closing an issue.** It owns the store name, the status before the first edit, and when an issue closes.

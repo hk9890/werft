@@ -33,8 +33,8 @@ the local delta. Where the two conflict, this file wins.
   the code, and nearly every code change had to edit both.
 - A decision that is hard to reverse: a record in [decisions/](decisions/). The scopes that werft
   refuses are in [user-guide/concepts.md](user-guide/concepts.md#what-werft-is-not).
-- An open question, a work item, a plan step or a roadmap: an issue
-  ([CHANGE-WORKFLOW.md](CHANGE-WORKFLOW.md#issues)). The docs hold the target state, not the backlog.
+- An open question, a work item, a plan step or a roadmap: an issue.
+  The docs hold the target state, not the backlog.
 
 ## Before you land a doc change
 

@@ -11,17 +11,6 @@ Develop every change on a branch. `main` changes only by a merged PR.
 - Use the commit type as the branch prefix: `feat/resetpoints`, `fix/parity-gaps`.
 - Dependabot PRs keep their `dependabot/` branches; merge them as "Pull requests" says.
 
-## Issues
-
-Call the Skill tool with `tasks:tasks-core` before you touch an issue.
-
-**Local delta:**
-
-- The store is the central store `werft`; `taskmgr where` resolves it from this checkout.
-- Run `taskmgr update <id> --status in_progress` before the first implementation edit.
-- Close the issue after the PR merges, by the closing rules in
-  `taskmgr guide pkg:task-writing:closing`.
-
 ## Commits
 
 Call the Skill tool with `commit-commands:commit` for the standard flow.
@@ -50,6 +39,7 @@ Call the Skill tool with `commit-commands:commit-push-pr` for the standard flow.
    with `ExitWorktree`, `action: "remove"`, `discard_changes: true`. Without the flag it refuses after
    the merge, because the branch holds commits that the start commit of the session lacks.
 5. Run `git pull --ff-only` in the main checkout, then `git push origin --delete <branch>`.
+6. Close the issue after the PR merges.
 
 ## Session close
 
@@ -57,5 +47,4 @@ Before you treat a session as finished:
 
 - Every PR of the session is merged, or handed to the user with its URL.
 - No worktree of the session is left under `.claude/worktrees/`: `git worktree list`.
-- Every issue of the session is closed as [Issues](#issues) says, or has a comment on what is
-  left. Set an issue that no session continues to `open`: `taskmgr update <id> --status open`.
+- Every issue of the session is closed, or has a note on what is left.
