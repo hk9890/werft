@@ -56,6 +56,14 @@ func Holds(err error) (bool, error) {
 	return err == nil, err
 }
 
+// LastLine is the last line of s that is not blank, without its spaces. The
+// last line of ssh's stderr names why a login failed, such as
+// "Permission denied (publickey).".
+func LastLine(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	return strings.TrimSpace(lines[len(lines)-1])
+}
+
 // Quote makes s one word for a POSIX shell.
 func Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

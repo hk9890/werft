@@ -234,12 +234,12 @@ func powerOff(r *pipeline.Run) error {
 	var stderr bytes.Buffer
 	err := r.Shell.Run(r.Ctx, r.Addr, "sudo -n systemctl poweroff --check-inhibitors=no", nil, &stderr, &stderr)
 	if exit := new(guest.ExitError); errors.As(err, &exit) {
-		return failure.New(failure.Failed, "%s refused to shut down: %s", r.Domain, lastLine(stderr.String()))
+		return failure.New(failure.Failed, "%s refused to shut down: %s", r.Domain, guest.LastLine(stderr.String()))
 	}
 	// Any other error is most often the shutdown that closed the connection.
 	// waitOff tells when it was not.
 	if err != nil && stderr.Len() > 0 {
-		r.Printf("ssh said: %s", lastLine(stderr.String()))
+		r.Printf("ssh said: %s", guest.LastLine(stderr.String()))
 	}
 	return nil
 }

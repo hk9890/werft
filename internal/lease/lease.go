@@ -271,7 +271,7 @@ func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string
 	err = r.PollLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() bool {
 		var stderr bytes.Buffer
 		ok := r.Shell.Run(r.Ctx, r.Addr, "true", nil, io.Discard, &stderr) == nil
-		said = lastLine(stderr.String())
+		said = guest.LastLine(stderr.String())
 		return ok
 	})
 	if failure.Is(err, failure.Timeout) && said != "" {
@@ -555,15 +555,6 @@ func address(e Env, r *pipeline.Run, domain string, systemd int, before []virt.D
 		return ip != ""
 	})
 	return ip, err
-}
-
-// lastLine is the last line of s that is not blank, without its spaces. The
-// last line of ssh's stderr names why a login failed, such as
-// "Permission denied (publickey)."; LogLevel ERROR of the lease ssh_config
-// keeps the lines before it few.
-func lastLine(s string) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
 }
 
 // abandon releases a lease whose start failed, and keeps the kind of cause.

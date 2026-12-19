@@ -887,28 +887,62 @@ func TestSealRefusesALUKSMarkerTheRevertChanged(t *testing.T) {
 	}
 }
 
-// silent is a guest that never answers SSH, as after a refused password.
-type silent struct{}
+// noLogin is a guest that lets no SSH login in. said is what each try writes
+// to stderr.
+type noLogin struct{ said string }
 
-func (silent) Run(context.Context, guest.Addr, string, io.Reader, io.Writer, io.Writer) error {
-	return errors.New("connection refused")
+func (n noLogin) Run(_ context.Context, _ guest.Addr, _ string, _ io.Reader, _, stderr io.Writer) error {
+	_, _ = io.WriteString(stderr, n.said)
+	return errors.New("login failed")
 }
 
-// TestSealOfARefusedPasswordNamesNoRemovedDomain: the failed seal removes
-// the temporary domain, so the error must not send the user to its console.
-func TestSealOfARefusedPasswordNamesNoRemovedDomain(t *testing.T) {
+// sealLUKS seals the build VM luksVM, whose guest answers through sh.
+func sealLUKS(t *testing.T, sh guest.Shell) error {
+	t.Helper()
 	f := worldOf(t, luksVM)
-	e := env(t, f, silent{})
+	e := env(t, f, sh)
 	e.H = screen{f}
 	e.DiskPassword, e.Secrets, e.Terminal = secret.Spec{Pass: "werft/guest-password"}, store{"werft/guest-password": "pw"}, noTerminal{}
 	s, err := image.Plan(f, "vm", "provision-base")
 	must(t, err)
 	_, err = s.Run(e)
+	return err
+}
+
+// TestSealOfARefusedPasswordNamesNoRemovedDomain: the failed seal removes
+// the temporary domain, so the error must not send the user to its console.
+func TestSealOfARefusedPasswordNamesNoRemovedDomain(t *testing.T) {
+	err := sealLUKS(t, noLogin{})
 	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "refused the typed password") {
 		t.Fatalf("Run = %v, want a timeout that names the password", err)
 	}
 	if strings.Contains(err.Error(), "virt-viewer") {
 		t.Errorf("Run names the console of the removed domain: %v", err)
+	}
+	if strings.Contains(err.Error(), "the last ssh try said") {
+		t.Errorf("Run quotes an ssh that wrote nothing: %v", err)
+	}
+}
+
+// TestSealOfARefusedKeyNamesNoDiskPassword: an sshd that refused the seal key
+// ran, so the disk opened, and the error does not blame the password.
+func TestSealOfARefusedKeyNamesNoDiskPassword(t *testing.T) {
+	err := sealLUKS(t, noLogin{said: "root@vsock/3: Permission denied (publickey).\n"})
+	if !failure.Is(err, failure.Timeout) || !strings.HasSuffix(err.Error(), "the last ssh try said: root@vsock/3: Permission denied (publickey).") {
+		t.Fatalf("Run = %v, want a timeout that ends with the ssh line", err)
+	}
+	if strings.Contains(err.Error(), "refused the typed password") {
+		t.Errorf("Run blames the disk password for a refused key: %v", err)
+	}
+}
+
+// TestSealOfAnotherSSHErrorKeepsTheDiskPassword: an ssh error that is no
+// refused key leaves the disk password as a cause, so the error names both.
+func TestSealOfAnotherSSHErrorKeepsTheDiskPassword(t *testing.T) {
+	err := sealLUKS(t, noLogin{said: "ssh: connect to host 192.0.2.1 port 22: Connection timed out\n"})
+	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "refused the typed password") ||
+		!strings.HasSuffix(err.Error(), "the last ssh try said: ssh: connect to host 192.0.2.1 port 22: Connection timed out") {
+		t.Errorf("Run = %v, want the disk password hint and the ssh line", err)
 	}
 }
 

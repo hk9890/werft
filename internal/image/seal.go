@@ -457,14 +457,21 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 			return err
 		}
 	}
+	var said string
 	addr, err := s.rootAddr(e, r, rec.Name)
 	if err != nil && !s.tcp {
 		return err
 	}
 	if err == nil {
 		err = r.PollLogin(bootTimeout, "no SSH answer from "+rec.Name+" at "+addr.Host, func() bool {
-			return e.Shell.Run(r.Ctx, addr, "true", nil, io.Discard, io.Discard) == nil
+			var stderr bytes.Buffer
+			ok := e.Shell.Run(r.Ctx, addr, "true", nil, io.Discard, &stderr) == nil
+			said = guest.LastLine(stderr.String())
+			return ok
 		})
+		if failure.Is(err, failure.Timeout) && said != "" {
+			err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
+		}
 		if s.tcp && failure.Is(err, failure.Timeout) {
 			err = failure.Wrap(failure.Timeout, err, "a systemd 255 guest must allow root key login (PermitRootLogin) and hold SSH host keys at the reset point '%s' of %s", s.Label, s.BuildVM)
 		}
@@ -473,7 +480,7 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 		err = failure.Wrap(failure.Timeout, err, "the reset point '%s' of %s records no systemd version; %s, so seal can check it before the copy",
 			s.Label, s.BuildVM, s.recordSystemd())
 	}
-	if s.LUKS && failure.Is(err, failure.Timeout) {
+	if s.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
 		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", s.BuildVM)
 	}
 	if err != nil {
