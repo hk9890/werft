@@ -17,9 +17,10 @@ Follow [the commit rules](docs/CHANGE-WORKFLOW.md#commits) and
 [the checks before push](docs/CHANGE-WORKFLOW.md#before-push) of `docs/CHANGE-WORKFLOW.md`, and
 the rules in [docs/REVIEWING.md](docs/REVIEWING.md).
 
-The skills that the docs name, such as `tasks:tasks-core`, come from the
-[claude-dev-tools](https://github.com/hk9890/claude-dev-tools) marketplace. You need them only when
-an agent does the work.
+The docs name skills from two marketplaces:
+[claude-dev-tools](https://github.com/hk9890/claude-dev-tools), such as
+`project-review:project-review-change`, and `claude-plugins-official` of Anthropic, such as
+`commit-commands:commit`. You need them only when an agent does the work.
 
 ## Where things live
 
