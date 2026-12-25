@@ -252,7 +252,9 @@ func guestRun(e Env, l Lease, rec image.Record) *pipeline.Run {
 // connect brings the started lease l up to its first SSH login: it types the
 // disk password of a LUKS image, finds the address, writes it to the
 // ssh_config and waits for sshd. before are the DHCP leases of the domain
-// before its start: none for a new domain.
+// before its start: none for a new domain. When the wait for sshd times out,
+// the error ends with the last ssh try: "Permission denied (publickey)." means
+// that the guest answered and refused the lease key.
 func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string, before []virt.DHCPLease) (err error) {
 	if rec.LUKS {
 		if err := steps.TypeDiskPassword(r.Ctx, e.H, l.Domain, password, r.Sleep, e.Out); err != nil {
