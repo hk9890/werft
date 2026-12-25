@@ -32,18 +32,17 @@ says, then check the build:
 The host is the user's workstation. Its build VMs are every domain not named `werft-test-*` (see
 `werft list`), and they are the user's work.
 
-- Run `list`, `snapshots`, `help` and `version` at any time. They change nothing.
+- Run `list`, `snapshots`, `images` without `--prune`, `guide`, `completion`, `help` and `version` at
+  any time. They change nothing.
 - `lease`, `leases`, `extend`, `release`, `reap` and `images --prune` first release the expired
   leases and the orphans of the state directory they run with (`Reap` in
   `internal/lease/reap.go`). With your real state directory they can release a lease of another
-  agent that expired; run them with an isolated state directory
-  ([Isolate config and state](#isolate-config-and-state)).
+  agent that expired, and `images --prune` also deletes the user's old stock versions; run them with
+  an isolated state directory ([Isolate config and state](#isolate-config-and-state)).
 - Run `run`, `screenshot`, `click`, `key`, `type` and `reboot` only on a lease you took. They act on
   that lease alone and reap nothing, so they are safe with your real state directory.
 - Run `start`, `stop`, `snapshot`, `reset`, `migrate`, `prepare`, `provision` and `seal` only on a
   domain named `werft-test-*`.
-- Run `images --prune` only with an isolated state directory. With your real one it deletes the
-  user's old stock versions.
 - Run a write command on a build VM only when the user is present and asked for that run.
 - Do not run `provision` with a prompt-only secret yourself. It needs a real terminal, and the
   `!` mode of Claude Code has none.
@@ -59,11 +58,12 @@ werft has no command that creates a domain. Make one through `internal/livetest`
 2. Write a throwaway `*_live_test.go` (build tag `live`) in `cmd/werft` that calls
    `livetest.NewGuest(t, h, "werft-test-<track>-<name>")` and drives the CLI with `werftJSON`,
    as `TestLifecycleLive` in `cmd/werft/lifecycle_live_test.go` does.
-3. Run it alone: `go test -count=1 -tags=live -run <TestName> ./cmd/werft`.
+3. Run it alone, as [TESTING.md, "Test layers"](TESTING.md#test-layers) says.
 4. Delete the file before you commit.
 
-`NewGuest` removes the domain and its volumes when the test ends. To inspect it after a failure,
-set `WERFT_TEST_KEEP=1`; [TESTING.md](TESTING.md), "Debug a failing live test", has the SSH command.
+`NewGuest` removes the domain and its volumes when the test ends. Inspect the guest with
+`Guest.Run` before the test ends. After a failure, read the console log of a kept domain, as
+[MONITORING.md, "Live-test console logs"](MONITORING.md#live-test-console-logs) says.
 
 ## Isolate config and state
 
@@ -81,8 +81,9 @@ echo 'pool = "werft-test"' > "$XDG_CONFIG_HOME/werft/config.toml"
 - Keep `export` on its own line. A worktree session of Claude Code refuses the prefix form
   `XDG_CONFIG_HOME=... ./bin/werft`. If it refuses the block too, put the block in a script in your
   scratchpad directory and run the script by its literal path.
-- For a run over several calls, such as `lease`, `ssh` and `release`, use one fixed directory in
-  your scratchpad directory in place of `mktemp -d`.
+- An isolated state directory has no stock image, and only `seal` adds one. To drive `lease`, `run` or
+  `release`, seal the scratch domain and lease from it in one throwaway live test. Model:
+  `TestLeaseLive` in `cmd/werft/lease_live_test.go`.
 
 `isolate` in `cmd/werft/resetpoint_live_test.go` does the same inside a test.
 

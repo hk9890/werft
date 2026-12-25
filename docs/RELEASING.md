@@ -7,10 +7,6 @@
 - mise's `github` backend picks the archive by its name, so keep the `name_template` of the archives.
 - The release notes are the tag's `CHANGELOG.md` section, printed by `scripts/release-notes vX.Y.Z`; a
   tag with no section fails the run before it publishes.
-- GitHub refuses a build-provenance attestation in a private repository, so the release job skips it
-  there.
-- Run `mise run licenses` after a new dependency or a license change. `mise run quality` fails while
-  `THIRD_PARTY_LICENSES` is out of date.
 
 ## Check the config
 
@@ -28,10 +24,10 @@ mise run release:snapshot    # archives into dist/, publishes nothing, skips sig
 2. Write the `## vX.Y.Z` section of `CHANGELOG.md`, as
    [What goes in the CHANGELOG section](#what-goes-in-the-changelog-section) says, and land it like
    any other change: worktree, PR, merge ([CHANGE-WORKFLOW.md](CHANGE-WORKFLOW.md)).
-3. From the main checkout, create a worktree detached at `origin/main` under `/tmp`, and run the
-   gate in it. A hook on this host blocks `git worktree add` under `.claude/worktrees/`. The
-   script must find the section, and the log lists every commit since the previous release.
-   Check that each change a user can see has an entry.
+3. From the main checkout, create a worktree detached at `origin/main` under `/tmp`, and run
+   the [release gate](TESTING.md#checks-before-a-release) in it. A hook on this host blocks
+   `git worktree add` under `.claude/worktrees/`. The script must find the section, and the log lists
+   every commit since the previous release. Check that each change a user can see has an entry.
 
    ```bash
    WT=/tmp/werft-release-vX.Y.Z
@@ -74,14 +70,12 @@ mise run release:snapshot    # archives into dist/, publishes nothing, skips sig
    ```bash
    gh release view vX.Y.Z --json assets -q '.assets[].name'
    D=$(mktemp -d) && gh release download vX.Y.Z -p '*_linux_x64.tar.gz' -p '*_checksums.txt*' -D "$D" &&
-     tar -xzf "$D"/*.tar.gz -C "$D" && "$D/werft" version
-   (cd "$D" && sha256sum --ignore-missing -c werft_X.Y.Z_checksums.txt)
-   cosign verify-blob --bundle "$D"/werft_X.Y.Z_checksums.txt.bundle \
-     --certificate-identity https://github.com/hk9890/werft/.github/workflows/release.yml@refs/tags/vX.Y.Z \
-     --certificate-oidc-issuer https://token.actions.githubusercontent.com "$D"/werft_X.Y.Z_checksums.txt
-   gh attestation verify "$D"/werft_X.Y.Z_linux_x64.tar.gz --repo hk9890/werft
+     tar -xzf "$D"/*.tar.gz -C "$D" && "$D/werft" version && echo "$D"
    diff <(gh release view vX.Y.Z --json body -q .body) <(scripts/release-notes vX.Y.Z; echo)
    ```
+
+   Then run the three verification commands of [README.md, "Install"](../README.md#install) in the
+   directory that `echo` printed.
 
    When the body differs, set it from the section. This needs no new dispatch, and does not move the
    tag. When nobody edited the section or the body since the tag, the workflow has a defect: fix it
@@ -92,10 +86,8 @@ mise run release:snapshot    # archives into dist/, publishes nothing, skips sig
      gh release edit vX.Y.Z --notes-file /tmp/werft-notes-vX.Y.Z.md
    ```
 
-**Dispatch on the tag, not on `main`.** `workflow_dispatch` reads the workflow from the ref it
-runs on, and GoReleaser needs the checked-out commit to be the tagged one. To fix the release
-workflow for a tag: land the fix by PR, then repeat step 3 on the new `origin/main`. Repeat
-step 4 with `tag -f -a` and `git push -f origin vX.Y.Z`, so the tag moves inside `"$WT"` and the
+To fix the release workflow for a tag: land the fix by PR, then repeat step 3 on the new
+`origin/main`. Repeat step 4 with `tag -f -a` and `git push -f origin vX.Y.Z`, so the tag moves inside `"$WT"` and the
 worktree is removed. Then repeat steps 5 and 6. A second dispatch on the same tag replaces its
 assets (`release.replace_existing_artifacts`) and its body (`release.mode`).
 

@@ -70,18 +70,12 @@ The test layers are in [TESTING.md](TESTING.md).
   - Call the Skill tool with `instruction-writing:writing-project-docs`, even where the skill loaded
     earlier in this session.
   - Say in the argument that the review only reads the standard.
+  - Read [DOCUMENTING.md](DOCUMENTING.md): its local rules and recorded decisions win over the
+    standard.
   - Apply every rule of the files that the skill names as its standard to the lines the change wrote.
   - Apply the same rules to the name and place of each doc the change creates or moves.
 
 ## Out of scope / non-blocking
 
-- Formatting and the checks of `.golangci.yml` belong to `mise run quality`; do not flag what it
-  reports.
-- `mise run quality` also checks these rules; do not flag what it reports:
-  - a go-libvirt import outside `internal/virt/libvirt`, in a file that is not a test (depguard);
-  - a host-code `exec.Command` whose program is the literal `virsh` or `sudo`, also as a path
-    (`internal/repocheck`);
-  - a home or mount path, a `user`, `username` or `User` value, or a GitHub repository that is not
-    generic (`internal/repocheck`);
-  - a broken doc link, anchor or `mise run` task, or a backticked path under `cmd/`, `internal/`,
-    `docs/`, `examples/`, `scripts/` or `.github/` that does not exist (`internal/repocheck`).
+- `mise run quality` checks formatting, `.golangci.yml` and the tree rules of `internal/repocheck`;
+  do not flag what it reports.

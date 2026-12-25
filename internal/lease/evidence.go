@@ -23,7 +23,12 @@ const WakePause = 2 * time.Second
 // before the release destroys it, or that did not come back from a reboot,
 // and is the note the error gets: where the
 // screen is, or why it is not there, and whether it shows no picture. A
-// cancelled lease gets no screen.
+// cancelled lease gets no screen, and neither does one whose domain never
+// started; their errors have no note.
+//
+// When the SSH wait timed out, the error before the note can end with the
+// last ssh try. "Permission denied (publickey)." there means that the guest
+// answered and refused the lease key.
 func evidence(e Env, domain string) string {
 	path, dark, err := saveScreen(e, domain)
 	switch {

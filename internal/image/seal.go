@@ -84,7 +84,8 @@ func Plan(h virt.Hypervisor, buildVM, label string) (*Seal, error) {
 		return nil, err
 	}
 	// The revert replaces the definition of the build VM with the one the
-	// reset point holds, so the checks read that one.
+	// reset point holds, so the checks read that one, its systemd line
+	// included; virsh snapshot-dumpxml shows it.
 	text, err := h.SnapshotXML(buildVM, label)
 	if err != nil {
 		return nil, err
