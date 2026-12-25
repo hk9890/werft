@@ -7,7 +7,7 @@ libvirt has no call for a pointer, so werft sends `input-send-event` to the QEMU
 marks the domain as tainted for it.
 
 Only the guest knows its keyboard layout, so `werft type` asks the desktop session, through `gjs`,
-which key types a character.
+which key types a character. This lookup is the one part that runs in the guest.
 
 Rejected: a separate tool in the guest, because it needs an installation in each lease, and a
 different input method for each desktop.
