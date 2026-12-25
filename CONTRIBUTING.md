@@ -5,11 +5,13 @@ AI agents start from [AGENTS.md](AGENTS.md).
 
 ## Getting started
 
-1. Build from source: see [docs/CODING.md](docs/CODING.md#build-and-run-from-source).
-2. Learn where code goes and what a change must never do to a build VM: see
+1. Install [mise](https://mise.jdx.dev/installing-mise.html); [.mise.toml](.mise.toml) pins the
+   tools and defines the tasks.
+2. Build from source: see [docs/CODING.md](docs/CODING.md#build-and-run-from-source).
+3. Learn where code goes and what a change must never do to a build VM: see
    [docs/CODING.md](docs/CODING.md).
-3. Run the tests and learn the layers: see [docs/TESTING.md](docs/TESTING.md).
-4. Run werft by hand without touching your own VMs: see [docs/RUNNING.md](docs/RUNNING.md).
+4. Run the tests and learn the layers: see [docs/TESTING.md](docs/TESTING.md).
+5. Run werft by hand without touching your own VMs: see [docs/RUNNING.md](docs/RUNNING.md).
 
 ## Before you open a PR
 

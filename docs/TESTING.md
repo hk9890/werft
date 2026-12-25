@@ -7,6 +7,14 @@
 | Unit | `*_test.go` next to source | `mise run test` | yes |
 | Live | `*_live_test.go`, build tag `live` | `mise run test:live` | no: GitHub runners have no KVM |
 
+Run one live test alone, with the flags of `mise run test:live`:
+
+```sh
+CGO_ENABLED=1 go test -race -count=1 -tags=live -timeout 25m -run <TestName> ./cmd/werft
+```
+
+For a unit test, leave out `-tags=live` and `-timeout`.
+
 Both layers run with the race detector, which needs a C compiler (`gcc`) on the host.
 
 A live test drives the real `qemu:///system`. It skips when the libvirt socket does not answer or
@@ -17,6 +25,10 @@ the test image is missing.
 1. `mise run quality` passes. CI runs the same task, then `mise run vuln`.
 2. If a change touches `internal/virt/` or anything a live test covers: `mise run quality:full`
    passes.
+
+## Checks before a release
+
+`mise run quality` passes on the commit that gets the tag. The live tests are not part of this gate.
 
 ## Live test setup
 
@@ -39,16 +51,20 @@ the test image is missing.
 
 What a run creates:
 
-- The storage pool `werft-test` in `/var/lib/libvirt/images/werft-test/`. It stays, with the uploaded
-  base image, so the next run skips the upload. The base volume has the name of the image file.
-  `~/.cache/werft/base-image.lock` lets one run at a time upload it, and a marker file next to the
-  lock records a finished upload; without the marker, the next run uploads again. A run that
-  creates the pool sets libvirt to start it when the host boots.
-- `TestInactivePoolHidesItsVolumes` makes the pool `werft-test-pool-reboot` in
-  `/var/lib/libvirt/images/werft-test-pool-reboot/`, stops it, and removes it with its directory.
-  The next run removes a pool that a killed run left.
-- Each test makes domains and volumes named `werft-test-<track>-*` in pool `werft-test` and removes
-  them. List them with the `werft-test-` expression in [OVERVIEW.md](OVERVIEW.md#finding-things).
+- The storage pool `werft-test` in `/var/lib/libvirt/images/werft-test/`. It stays with its base image
+  and starts when the host boots.
+- Domains, volumes and pools named `werft-test-*`. The run removes them.
+
+How the upload and the cleanup work: `internal/livetest`.
+
+After a killed run, the next run removes the domains of `livetest.NewGuest` and the pool
+`werft-test-pool-reboot`. Leases and stock images stay, and a lease can still run. When no live test
+runs, remove them by hand:
+
+1. List the domains: `virsh -r -c qemu:///system list --all --name | grep '^werft-test-'`.
+2. Stop each running one: `virsh -c qemu:///system destroy <domain>`.
+3. Remove each: `virsh -c qemu:///system undefine --nvram --snapshots-metadata <domain>`.
+4. Delete their volumes with steps 1 and 2 of the next list. Keep the base images.
 
 To remove the pool:
 
@@ -63,13 +79,15 @@ host, build VMs included, and changes none.
 ## Debug a failing live test
 
 - A boot that times out prints the last 60 lines of the guest serial console.
-- `WERFT_TEST_KEEP=1` keeps the domain after a failure. Connect with
-  `ssh -F /dev/null -o "ProxyCommand=/usr/lib/systemd/systemd-ssh-proxy %h %p" -o ProxyUseFdpass=yes root@vsock/<cid>`;
-  the CID is in `virsh -c qemu:///system dumpxml <domain>`. A `NewTCPGuest` domain has no vsock:
-  connect with `ssh -F /dev/null root@<ip>`, with the IP from
-  `virsh -c qemu:///system domifaddr --source lease <domain>`. The test key is gone with the
-  test's temp directory, so only the connection itself can be checked. The next run removes the
-  domain.
+- `WERFT_TEST_KEEP=1` keeps the domain after a failure. Nobody can log in to it, because the test key
+  is gone: read its console log, as
+  [MONITORING.md, "Live-test console logs"](MONITORING.md#live-test-console-logs) says. The next run
+  removes the domain.
+
+## Write a unit test
+
+- For a command, set `cli.dial` to a `virttest.New()` fake. Model: `cmd/werft/lifecycle_test.go`.
+- For a provision step, use the fake world in `internal/steps/harness_test.go`.
 
 ## Write a live test
 

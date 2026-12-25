@@ -25,8 +25,6 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   `internal/lease/lease.go`). A lease command that picks leases by itself, such as `Reap` and
   `ReleaseOwner`, takes them from `scan` in `internal/lease/reap.go` and skips each lease whose
   metadata names another state directory (`ownership`).
-- In unit tests, set `cli.dial` to a `virttest.New()` fake (`cmd/werft/lifecycle_test.go`); step
-  tests use the fake world in `internal/steps/harness_test.go`.
 - In live tests, create and remove domains as
   [TESTING.md, "Write a live test"](TESTING.md#write-a-live-test) says.
 - Keep host code free of sudo. werft reaches `qemu:///system` as the user, through group
@@ -65,16 +63,12 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   question or secret read (model: `Seal.Run` in `internal/image/seal.go`).
 - **Setup recipe**: the step tests load `internal/steps/testdata/setup/recipe.toml`, a copy of
   `tests/werft/recipe.toml` of the setup repo with generic values. A change to a step or a key
-  that the setup recipe uses needs a setup PR too. `TestExampleRecipeProvisions` runs
-  `examples/recipe.toml`, so a change that breaks the example fails there. Each path the copy names needs a stub at the same relative path,
-  such as `internal/steps/testdata/system/`: the recipe load fails on a missing path.
+  that the setup recipe uses needs a setup PR too.
 - **Generic values**: where a test, fixture or doc needs a stand-in for the owner's own setup,
   use the login `tester`, the stick label `KEYSTICK`, the `pass` entry `werft/guest-password` and
   URLs under `github.com/example/`, never the owner's real login, stick label, `pass` entry or
   private repositories: the repository is public. Links to werft's own repository and to
-  published repositories, such as `hk9890/claude-dev-tools`, stay real. `TestGenericValues` in
-  `internal/repocheck` fails on a home or mount path, a `user`, `username` or `User` value, or a
-  GitHub repository outside its allowlists.
+  published repositories, such as `hk9890/claude-dev-tools`, stay real.
 - **Guest assets**: put the file in `internal/guest/assets/`, add a `//go:embed` variable in
   `assets.go`, and add it to `Helpers()` only when a built-in step or command runs it. A script
   that a recipe sources belongs to the recipe owner, who names it in `upload` `files`.
@@ -95,7 +89,7 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
 5. Register the command in `commands` in `cmd/werft/cli.go` (`init`), with `name`, `args` and
    `summary`; `werft help` and `werft completion zsh` read it. A new placeholder in `args` needs
    an entry in `completers` (`cmd/werft/completion.go`).
-6. Test it against the fake through `cli.dial` (`cmd/werft/lifecycle_test.go`).
+6. Test it as [TESTING.md, "Write a unit test"](TESTING.md#write-a-unit-test) says.
 
 ## Add a provision step
 
