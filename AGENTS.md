@@ -22,7 +22,7 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 
 ### Changing a decided design
 
-**MUST read the records in [docs/decisions/](docs/decisions/) that bear on the change before editing `cmd/`, `internal/`, `go.mod`, `.mise.toml`, or `.goreleaser.yaml`.** Each holds a decision in force, and a change against one is the user's call — name the record and ask.
+**MUST read the records in [docs/decisions/](docs/decisions/) that bear on the change before editing `cmd/`, `internal/`, `go.mod`, `.mise.toml`, or `.goreleaser.yaml`, and call the Skill tool with `instruction-writing:writing-project-docs` before creating or replacing a record.** Each holds a decision in force, and a change against one is the user's call — name the record and ask.
 
 ### Coding and file changes
 
@@ -30,7 +30,7 @@ Every route below is **mandatory, not advisory**. Load the document BEFORE the f
 
 ### Testing and verification
 
-**MUST read [docs/TESTING.md](docs/TESTING.md) before writing a test** or judging whether a change is verified. It owns the live layer against `qemu:///system`, what a run creates, and the checks a PR needs.
+**MUST read [docs/TESTING.md](docs/TESTING.md) before writing, changing or running a test.** It owns the test layers, what a run leaves behind, and the checks a PR needs. Live tests create VMs on this host.
 
 ### Release
 
