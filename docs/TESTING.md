@@ -7,8 +7,13 @@
 | Unit | `*_test.go` next to source | `mise run test` | yes |
 | Live | `*_live_test.go`, build tag `live` | `mise run test:live` | no: GitHub runners have no KVM |
 
-Run one test alone with `go test -count=1 -tags=live -run <TestName> ./cmd/werft`; a unit test needs no
-`-tags=live`.
+Run one live test alone, with the flags of `mise run test:live`:
+
+```sh
+CGO_ENABLED=1 go test -race -count=1 -tags=live -timeout 25m -run <TestName> ./cmd/werft
+```
+
+For a unit test, leave out `-tags=live` and `-timeout`.
 
 Both layers run with the race detector, which needs a C compiler (`gcc`) on the host.
 
@@ -48,11 +53,18 @@ What a run creates:
 
 - The storage pool `werft-test` in `/var/lib/libvirt/images/werft-test/`. It stays with its base image
   and starts when the host boots.
-- Domains, volumes and pools named `werft-test-*`. The run removes them, and the next run removes what
-  a killed run left. List the domains with the `werft-test-` expression in
-  [OVERVIEW.md](OVERVIEW.md#finding-things).
+- Domains, volumes and pools named `werft-test-*`. The run removes them.
 
 How the upload and the cleanup work: `internal/livetest`.
+
+After a killed run, the next run removes the domains of `livetest.NewGuest` and the pool
+`werft-test-pool-reboot`. Leases and stock images stay, and a lease can still run. When no live test
+runs, remove them by hand:
+
+1. List the domains: `virsh -r -c qemu:///system list --all --name | grep '^werft-test-'`.
+2. Stop each running one: `virsh -c qemu:///system destroy <domain>`.
+3. Remove each: `virsh -c qemu:///system undefine --nvram --snapshots-metadata <domain>`.
+4. Delete their volumes with steps 1 and 2 of the next list. Keep the base images.
 
 To remove the pool:
 
