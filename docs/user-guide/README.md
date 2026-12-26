@@ -19,6 +19,7 @@ VM, and it matches the installed version.
 | Rehearse a full install of a machine | [Build VMs, "Provision"](build-vms.md#provision) |
 | Make a stock image, refresh it, or delete old versions | [Build VMs, "Stock images"](build-vms.md#stock-images) |
 | Write a recipe for `werft provision` | [Recipes](recipes.md) |
+| Start my own program when a lease does not fit in memory | [Configuration, "Memory pressure"](configuration.md#memory-pressure) |
 | Change a default, store a password, or find a file werft wrote | [Configuration](configuration.md) |
 
 `werft help` lists every command and the exit codes. `werft help <command>` shows the flags. Every

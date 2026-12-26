@@ -12,17 +12,23 @@ import (
 	"github.com/hk9890/werft/internal/lease"
 )
 
-// TestMemory: werft memory gives the limit of config.toml and each VM that
-// counts for it. An expired lease is listed and stays: the command reaps
-// nothing.
-func TestMemory(t *testing.T) {
-	lh := stockHost(t, 6144)
+// fakeMeminfo is a host with 8 GiB of memory, 3 GiB of it available.
+func fakeMeminfo(t *testing.T) {
+	t.Helper()
 	saved := meminfo
 	t.Cleanup(func() { meminfo = saved })
 	meminfo = filepath.Join(t.TempDir(), "meminfo")
 	if err := os.WriteFile(meminfo, []byte("MemTotal: 8388608 kB\nMemAvailable: 3145728 kB\nSwapTotal: 1048576 kB\nSwapFree: 0 kB\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// TestMemory: werft memory gives the limit of config.toml and each VM that
+// counts for it. An expired lease is listed and stays: the command reaps
+// nothing.
+func TestMemory(t *testing.T) {
+	lh := stockHost(t, 6144)
+	fakeMeminfo(t)
 	setClock(t, time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC))
 	const expired = "werft-vm-plain-old111"
 	for name, meta := range map[string]string{

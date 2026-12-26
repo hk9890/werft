@@ -17,8 +17,8 @@ writes no log: its output is stderr only.
 - Get the path from the `log:` line of the error (`error.message` under `--json`); a successful run
   also returns it in the `log` field.
 - The file name holds the UTC time of the start.
-- List the logs, newest first: `ls -t ~/.local/state/werft/logs/` (`$XDG_STATE_HOME/werft/logs/`
-  when that is set, see `state.Root`).
+- List the logs, newest first: `ls -t ~/.local/state/werft/logs/provision-*` (under
+  `$XDG_STATE_HOME/werft/logs/` when that is set, see `state.Root`).
 - The log is the stderr of the run as plain text: `ansi.Strip` removes the terminal escapes.
 - A failed run ends with the line `werft: <error>`. Read the last lines first:
   `tail -n 40 <log>`.

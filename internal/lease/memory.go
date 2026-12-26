@@ -1,15 +1,36 @@
 package lease
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/state"
 	"github.com/hk9890/werft/internal/virt"
 )
+
+// pressureInterval is the least time between two starts of OnMemoryPressure:
+// refused agents try again, and each start can disturb every other agent.
+const pressureInterval = 10 * time.Minute
+
+// memoryPressure is the document OnMemoryPressure gets on stdin.
+type memoryPressure struct {
+	Request refusedLease `json:"request"`
+	Memory  MemoryUse    `json:"memory"`
+}
+
+type refusedLease struct {
+	Image     string `json:"image"`
+	Tier      string `json:"tier"`
+	MemoryMiB uint64 `json:"memory_mib"`
+	Owner     string `json:"owner"`
+	Session   string `json:"session"`
+}
 
 // MemoryUse is who uses the memory of the host, and what a new lease can
 // take. Sizes are in MiB, as werft lease --memory takes them.
@@ -81,6 +102,49 @@ func ReadMemoryUse(e Env, meminfo string) (MemoryUse, error) {
 		m.VMs = append(m.VMs, vm)
 	}
 	return m, nil
+}
+
+// reportMemoryPressure starts e.OnMemoryPressure, unless it started less than
+// pressureInterval ago. The document file is its stdin, and the time of the
+// file is the time of the last start: a start that fails removes it. A time in
+// the future, from a clock that was wrong, does not count. The caller holds
+// the global lock, so two refusals start the program once.
+func reportMemoryPressure(e Env, refused refusedLease) error {
+	path := e.Dir.MemoryPressure()
+	if last, err := os.Stat(path); err == nil {
+		if age := e.Now().Sub(last.ModTime()); age >= 0 && age < pressureInterval {
+			return nil
+		}
+	}
+	use, err := ReadMemoryUse(e, e.Meminfo)
+	if err != nil {
+		return err
+	}
+	doc, err := json.Marshal(memoryPressure{Request: refused, Memory: use})
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(e.Dir.Logs(), 0o700); err != nil {
+		return err
+	}
+	// O_APPEND: an earlier start can still write to the same log.
+	log, err := os.OpenFile(filepath.Join(e.Dir.Logs(), "memory-pressure.log"), os.O_CREATE|os.O_WRONLY|os.O_TRUNC|os.O_APPEND, 0o600)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = log.Close() }()
+	if err := state.WriteAtomic(path, doc); err != nil {
+		return err
+	}
+	stdin, err := os.Open(path)
+	if err == nil {
+		err = e.OnMemoryPressure(stdin, log)
+		_ = stdin.Close()
+	}
+	if err != nil {
+		_ = os.Remove(path)
+	}
+	return err
 }
 
 func readHostMemory(path string) (HostMemory, error) {

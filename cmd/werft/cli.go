@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -37,6 +38,9 @@ type cli struct {
 	host func(user string, out io.Writer) pipeline.Host
 	// openViewer opens a detached viewer window on a domain.
 	openViewer func(domain string) error
+	// startDetached starts a program of the user that outlives werft, and
+	// does not wait for it.
+	startDetached func(program string, stdin, log *os.File) error
 	// earlierViewer reports a viewer window left open on a domain;
 	// diskOpened makes the probe that says whether the disk of a started
 	// build VM is open already. werft start uses both; nil skips them.

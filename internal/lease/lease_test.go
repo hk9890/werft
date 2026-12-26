@@ -341,6 +341,9 @@ func TestStartAdmits(t *testing.T) {
 			}
 			e := env(t, f, &shell{up: true})
 			e.MaxVMMemory = tt.max
+			if tt.name == "pool full" {
+				e.OnMemoryPressure = func(_, _ *os.File) error { t.Error("a full pool reported memory pressure"); return nil }
+			}
 			var locked []string
 			e.Global = func() (func(), error) {
 				start := len(f.Calls())

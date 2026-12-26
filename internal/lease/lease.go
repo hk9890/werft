@@ -107,6 +107,12 @@ type Env struct {
 	// can have when a lease starts. 0 means the memory of the host less
 	// HostReserve.
 	MaxVMMemory uint64
+	// OnMemoryPressure starts the program of the user that hears of a lease
+	// refused because of MaxVMMemory, and does not wait for it; nil starts
+	// none.
+	OnMemoryPressure func(stdin, log *os.File) error
+	// Meminfo is the path of /proc/meminfo, which OnMemoryPressure needs.
+	Meminfo string
 	// Shell logs in with the ssh_config at config.
 	Shell func(config string) guest.Shell
 	// NewKey makes an ed25519 key pair at path.
@@ -408,7 +414,7 @@ func reserve(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) (Lease
 	if err := stillThere(e.Dir.Images(), rec.Name); err != nil {
 		return Lease{}, err
 	}
-	if err := admit(e, tmpl, rec.Pool); err != nil {
+	if err := admit(e, rec, o, tmpl); err != nil {
 		return Lease{}, err
 	}
 	id := newID()
@@ -491,9 +497,11 @@ func stillThere(catalog, name string) error {
 
 // admit refuses a lease of tmpl with no_capacity when the memory committed to
 // domains and the memory of the lease together exceed e.MaxVMMemory, or when
-// pool has less than MinPoolFree free. The caller holds the global lock until
-// the lease domain is defined, so the next admission counts it.
-func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
+// the pool of rec has less than MinPoolFree free. It reports a refusal
+// for memory to e.OnMemoryPressure; what goes wrong there is only a warning.
+// The caller holds the global lock until the lease domain is defined, so the next
+// admission counts it.
+func admit(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) error {
 	need, err := domxml.Memory(tmpl)
 	if err != nil {
 		return failure.Wrap(failure.Failed, err, "the domain definition of the stock image")
@@ -508,15 +516,23 @@ func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 	}
 	held := committed(all)
 	if held > limit || need > limit-held {
+		// No release makes room for a lease larger than the limit, and
+		// nobody waits for one that its caller cancelled.
+		if e.OnMemoryPressure != nil && need <= limit && e.Ctx.Err() == nil {
+			refused := refusedLease{Image: rec.Image, Tier: rec.Tier, MemoryMiB: need >> 20, Owner: o.Owner, Session: o.Session}
+			if err := reportMemoryPressure(e, refused); err != nil {
+				e.printf("warning: on_memory_pressure did not start: %v", err)
+			}
+		}
 		return failure.New(failure.NoCapacity, "no capacity: VMs hold %d MiB of memory, the lease needs %d MiB, and all VMs together get at most %d MiB; werft memory shows each VM; release a lease of yours, lease with less --memory, or wait and try again; only the user changes the limit, max_vm_memory_mib in config.toml",
 			held>>20, need>>20, limit>>20)
 	}
-	info, err := e.H.PoolInfo(pool)
+	info, err := e.H.PoolInfo(rec.Pool)
 	if err != nil {
 		return err
 	}
 	if info.Available < MinPoolFree {
-		return failure.New(failure.NoCapacity, "no capacity: pool %s has %d MiB free, and a lease needs %d MiB", pool, info.Available>>20, MinPoolFree>>20)
+		return failure.New(failure.NoCapacity, "no capacity: pool %s has %d MiB free, and a lease needs %d MiB", rec.Pool, info.Available>>20, MinPoolFree>>20)
 	}
 	return nil
 }

@@ -120,6 +120,10 @@ func (c *cli) cmdLease(args []string) error {
 	env.Ctx = ctx
 	env.MaxVMMemory = cfg.MaxVMMemoryMiB << 20
 	env.Families = cfg.Families
+	if cfg.OnMemoryPressure != "" {
+		env.Meminfo = meminfo
+		env.OnMemoryPressure = func(stdin, log *os.File) error { return c.startDetached(cfg.OnMemoryPressure, stdin, log) }
+	}
 	c.reapFirst(env)
 	if *view {
 		env.View = func(domain string) {

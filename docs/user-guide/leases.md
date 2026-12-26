@@ -116,6 +116,9 @@ Leases run in parallel. `werft lease` fails with `no_capacity` (exit code 6) in 
   [`max_vm_memory_mib`](configuration.md#configtoml). A VM counts with its full configured memory.
 - The storage pool has less than 1 GiB free.
 
+When the memory limit refuses a lease, werft can start
+[a program of yours](configuration.md#memory-pressure) that asks for memory back.
+
 `werft memory` shows the memory of the host, the limit, what is free for new leases, and each VM that
 counts for the limit, with the owner, the expiry and the session of a lease. It changes nothing, so an expired
 lease is in the list until `werft reap` or the next lease command releases it. The list also has the
