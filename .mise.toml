@@ -99,8 +99,9 @@ description = "Live tests against qemu:///system, one run at a time (docs/TESTIN
 # is green, and only this list shows it.
 # The lock: two runs on one host use the same domain names, and each removes the
 # domains of the other. The wait is outside go test, so -timeout does not count it.
+# exec and --no-fork: a signal that stops the task reaches gotestsum.
 # Single line so mise appends your args to gotestsum.
-run = 'mkdir -p ~/.cache/werft && { flock -n ~/.cache/werft/live-test.lock true || echo "test:live: another live test run works on this host; waiting for its end" >&2; } && flock ~/.cache/werft/live-test.lock gotestsum --format testname -- -race -count=1 -tags=live -timeout 25m ./...'
+run = 'mkdir -p ~/.cache/werft && { flock -n ~/.cache/werft/live-test.lock true || echo "test:live: another live test run works on this host; waiting for its end" >&2; } && exec flock --no-fork ~/.cache/werft/live-test.lock gotestsum --format testname -- -race -count=1 -tags=live -timeout 25m ./...'
 [tasks."test:live".env]
 CGO_ENABLED = "1"
 
