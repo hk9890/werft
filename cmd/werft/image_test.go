@@ -240,6 +240,36 @@ func TestImagesPruneReapsFirst(t *testing.T) {
 	}
 }
 
+// TestSealQuestionNamesTheDeletion: without --yes, the seal of a -full build VM
+// says that it deletes the VM, and the seal of a build VM says no such thing.
+func TestSealQuestionNamesTheDeletion(t *testing.T) {
+	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	lh := newLifecycleHost(t)
+	if err := virt.EnsurePool(lh.fake, "vars", lh.nvramDir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lh.fake.CreateVolume("vars", "<volume><name>vm1_VARS.fd</name><capacity>0</capacity></volume>"); err != nil {
+		t.Fatal(err)
+	}
+	qcow2 := strings.Replace(lifecycleVM(lh.nvramDir), "<nvram format='raw'>", "<nvram format='qcow2'>", 1)
+	if err := lh.fake.UndefineDomain("vm1", virt.UndefineKeepNVRAM); err != nil {
+		t.Fatal(err)
+	}
+	for name, label := range map[string]string{"vm1": "provision-base", "vm1-full": "clean"} {
+		if _, err := lh.fake.DefineDomain(strings.Replace(qcow2, "<name>vm1</name>", "<name>"+name+"</name>", 1)); err != nil {
+			t.Fatal(err)
+		}
+		if err := lh.fake.CreateSnapshot(name, label, ""); err != nil {
+			t.Fatal(err)
+		}
+		r := lh.run("--json", "seal", name, label)
+		if r.code != 5 || strings.Contains(r.stdout, "deletes "+name) != (name == "vm1-full") {
+			t.Errorf("seal %s without --yes = %+v", name, r)
+		}
+	}
+}
+
 func TestSealNeedsConfirmation(t *testing.T) {
 	state := t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)

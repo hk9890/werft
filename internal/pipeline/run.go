@@ -66,7 +66,9 @@ type Run struct {
 
 	// BuildVM is the domain the run is for.
 	BuildVM string
-	User    string
+	// CloneWrites is virt.LastWrites of the build VM at the clone step.
+	CloneWrites string
+	User        string
 	// GuestDir is where upload puts files in the guest.
 	GuestDir  string
 	SSHConfig string

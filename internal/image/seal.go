@@ -23,6 +23,7 @@ import (
 	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/secret"
+	"github.com/hk9890/werft/internal/steps"
 	"github.com/hk9890/werft/internal/virt"
 )
 
@@ -55,6 +56,10 @@ type Seal struct {
 	// LUKS is set when the disk of the reset point asks for a password at
 	// boot: the seal types it in the temporary domain.
 	LUKS bool
+	// DeletesBuildVM is set when Run deletes the build VM after the seal: a
+	// -full build VM that provision can make again, because the build VM of the
+	// image exists.
+	DeletesBuildVM bool
 
 	domain    *libvirtxml.Domain
 	disk      domxml.Disk
@@ -92,6 +97,13 @@ func Plan(h virt.Hypervisor, buildVM, label string) (*Seal, error) {
 	s := &Seal{BuildVM: buildVM, Label: label, Image: img, Tier: tier}
 	if err := s.inspect(h, d); err != nil {
 		return nil, err
+	}
+	if tier == Full {
+		_, err := h.Domain(img)
+		if err != nil && !failure.Is(err, failure.NotFound) {
+			return nil, err
+		}
+		s.DeletesBuildVM = err == nil
 	}
 	return s, nil
 }
@@ -215,7 +227,8 @@ func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, form
 // temporary domain on the stock volumes, copies disk and NVRAM into them,
 // seals them in the temporary domain, and writes the record. A failed run
 // removes the temporary domain and the volumes, and names what it could not
-// remove.
+// remove. With DeletesBuildVM, Run deletes the build VM after the record is
+// written.
 func (s *Seal) Run(e Env) (rec Record, err error) {
 	if err := Writable(e.Catalog); err != nil {
 		return Record{}, err
@@ -235,6 +248,10 @@ func (s *Seal) Run(e Env) (rec Record, err error) {
 		if s.nvramPool, s.nvram, err = virt.NVRAMVolume(e.H, s.nvramPath); err != nil {
 			return Record{}, failure.Wrap(failure.KindOf(err), err, "NVRAM %s of %s is in no storage pool", s.nvramPath, s.BuildVM)
 		}
+	}
+	writes, err := virt.LastWrites(e.H, s.BuildVM)
+	if err != nil {
+		return Record{}, err
 	}
 	if err := virt.EnsurePool(e.H, e.Pool, e.PoolPath); err != nil {
 		return Record{}, err
@@ -257,15 +274,59 @@ func (s *Seal) Run(e Env) (rec Record, err error) {
 	if err = e.H.UndefineDomain(rec.Name, virt.UndefineKeepNVRAM); err != nil {
 		return rec, err
 	}
-	release, err := e.Global()
-	if err != nil {
+	if err = record(e, rec); err != nil {
 		return rec, err
 	}
-	defer release()
-	if err = add(e.Catalog, rec); err != nil {
-		return rec, failure.Wrap(failure.KindOf(err), err, "write %s", e.Catalog)
+	if s.DeletesBuildVM {
+		s.removeBuildVM(e, writes)
 	}
 	return rec, nil
+}
+
+// record adds rec to the catalog under the global lock.
+func record(e Env, rec Record) error {
+	release, err := e.Global()
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := add(e.Catalog, rec); err != nil {
+		return failure.Wrap(failure.KindOf(err), err, "write %s", e.Catalog)
+	}
+	return nil
+}
+
+// removeBuildVM deletes the sealed -full build VM: the stock image holds the
+// same disk, and provision makes the VM again. The VM stays after an interrupt,
+// and when it runs or ran since the revert: writes is virt.LastWrites from then.
+// A VM that stays is a warning, because the stock image is complete.
+func (s *Seal) removeBuildVM(e Env, writes string) {
+	if err := s.checkUnused(e, writes); err != nil {
+		e.printf("warning: %s is sealed and stays: %v", s.BuildVM, err)
+		return
+	}
+	e.printf("Deleting %s; the stock image holds its result", s.BuildVM)
+	if err := steps.RemoveClone(e.H, s.BuildVM); err != nil {
+		e.printf("warning: %s is sealed, but not fully deleted: %v", s.BuildVM, err)
+	}
+}
+
+func (s *Seal) checkUnused(e Env, writes string) error {
+	if err := e.Ctx.Err(); err != nil {
+		return failure.Wrap(failure.Failed, err, "interrupted")
+	}
+	state, err := e.H.DomainState(s.BuildVM)
+	if err != nil {
+		return err
+	}
+	if state != virt.StateShutOff {
+		return failure.New(failure.Conflict, "it is %s", state)
+	}
+	now, err := virt.LastWrites(e.H, s.BuildVM)
+	if err == nil && now != writes {
+		err = failure.New(failure.Conflict, "it ran during the seal")
+	}
+	return err
 }
 
 // diskPassword reads the disk password of a LUKS build VM, before anything

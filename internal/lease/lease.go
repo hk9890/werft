@@ -211,7 +211,7 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 		return Lease{}, err
 	}
 	if rec.Domain == "" {
-		return Lease{}, failure.New(failure.Unsupported, "%s has no domain definition for leases; seal %s again", rec.Name, rec.Source)
+		return Lease{}, failure.New(failure.Unsupported, "%s has no domain definition for leases; %s", rec.Name, rec.SealAgain())
 	}
 	tmpl, err := domxml.Parse(rec.Domain)
 	if err != nil {
@@ -348,7 +348,7 @@ func diskPassword(e Env, rec image.Record) (string, error) {
 		e.printf("The disk password of %s %s", rec.Name, note)
 	})
 	if err != nil && !spec.HasStoredSource() {
-		return "", failure.Wrap(failure.KindOf(err), err, "%s has an encrypted disk, and its record names no keyring item and no pass entry, so only a terminal gives the password; seal it again with guest_password.keyring or guest_password.pass in the recipe of %s", rec.Name, rec.Image)
+		return "", failure.Wrap(failure.KindOf(err), err, "%s has an encrypted disk, and its record names no keyring item and no pass entry, so only a terminal gives the password; name guest_password.keyring or guest_password.pass in the recipe of %s, then %s", rec.Name, rec.Image, rec.SealAgain())
 	}
 	if err != nil {
 		return "", failure.Wrap(failure.KindOf(err), err, "%s has an encrypted disk; %s; then run the command again; do not print or ask for the password yourself", rec.Name, unlockHint(spec))

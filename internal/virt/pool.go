@@ -2,6 +2,7 @@ package virt
 
 import (
 	"path/filepath"
+	"strings"
 
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
@@ -22,6 +23,34 @@ func LocateDisk(h Hypervisor, domain string, disk domxml.Disk) (domxml.Disk, err
 	}
 	disk.Pool, disk.Volume = pool, vol
 	return disk, nil
+}
+
+// LastWrites is the time of the last write to each writable disk of the
+// shut-off domain, as one text. Two equal texts mean that the domain did not
+// run in between: a boot writes to the disk. The domain state alone does not
+// show a run that ended.
+func LastWrites(h Hypervisor, domain string) (string, error) {
+	text, err := h.DomainXML(domain, true)
+	if err != nil {
+		return "", err
+	}
+	d, err := domxml.Parse(text)
+	if err != nil {
+		return "", err
+	}
+	var times []string
+	for _, disk := range domxml.WritableDisks(d) {
+		located, err := LocateDisk(h, domain, disk)
+		if err != nil {
+			return "", err
+		}
+		info, err := h.VolumeInfo(located.Pool, located.Volume)
+		if err != nil {
+			return "", err
+		}
+		times = append(times, located.Pool+"/"+located.Volume+" "+info.Written)
+	}
+	return strings.Join(times, "\n"), nil
 }
 
 // EnsurePool makes the directory pool name at path exist, built and active.

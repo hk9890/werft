@@ -84,6 +84,8 @@ type volume struct {
 	// internal is the qcow2 internal snapshot table: the data at each
 	// snapshot name. A copy of the volume does not take it.
 	internal map[string][]byte
+	// writes counts the starts and reverts of a domain on the volume.
+	writes int
 }
 
 var _ virt.Hypervisor = (*Fake)(nil)
@@ -398,6 +400,11 @@ func (f *Fake) StartDomain(name string) error {
 	if d.liveXML, err = x.Marshal(); err != nil {
 		return failure.Wrap(failure.Failed, err, "start %s", name)
 	}
+	for _, disk := range domxml.WritableDisks(x) {
+		if v := f.volumeAt(disk.Source); v != nil {
+			v.writes++
+		}
+	}
 	d.state = virt.StateRunning
 	return nil
 }
@@ -711,6 +718,7 @@ func (f *Fake) RevertSnapshot(domain, name string) error {
 			return failure.New(failure.Failed, "disk %s has no internal snapshot %s", path, name)
 		}
 		v.data = slices.Clone(data)
+		v.writes++
 	}
 	d.xml, d.state, d.liveXML = d.snapshots[i].xml, d.snapshots[i].state, ""
 	return nil
@@ -1024,7 +1032,11 @@ func (f *Fake) VolumeInfo(pool, name string) (virt.VolumeInfo, error) {
 		return virt.VolumeInfo{}, err
 	}
 	used := uint64(len(v.data))
-	return virt.VolumeInfo{Capacity: max(v.capacity, used), Allocation: used}, nil
+	info := virt.VolumeInfo{Capacity: max(v.capacity, used), Allocation: used}
+	if v.writes > 0 {
+		info.Written = strconv.Itoa(v.writes)
+	}
+	return info, nil
 }
 
 func (f *Fake) VolumeByPath(path string) (string, string, error) {

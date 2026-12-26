@@ -245,7 +245,7 @@ func (c *cli) provision(r *pipeline.Run, rec *recipe.Recipe) (provisioned, error
 	r.LogPath = p.Log
 	r.PasswordSpec = passwordSpec(rec.GuestPassword, r.User, r.BuildVM)
 	r.Printf("Provisioning %s with the recipe %s; log: %s", r.BuildVM, rec.Path, p.Log)
-	err = pipeline.Execute(r, steps.FromRecipe(rec))
+	err = steps.Provision(r, rec)
 	p.Domain = r.Domain
 	if err != nil {
 		_, _ = fmt.Fprintf(plainLog, "werft: %v\n", err)

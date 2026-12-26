@@ -17,9 +17,10 @@
   expiry. Release destroys it. Nothing done inside a lease reaches the stock image.
 - **Prepare.** Makes a fresh install ready for `provision`: SSH access, hostname, `provision-base`.
 - **Provision.** Runs your [recipe](recipes.md) on a build VM and keeps the result as its `-full`
-  build VM.
+  build VM. The build VM itself goes back to its reset point.
 - **Seal.** Makes a stock image from a reset point. It removes the identity of the build VM
-  (machine-id, hostname, SSH host keys), so each lease gets its own.
+  (machine-id, hostname, SSH host keys), so each lease gets its own. The seal of a `-full` build VM
+  deletes that VM.
 
 ## What werft is not
 

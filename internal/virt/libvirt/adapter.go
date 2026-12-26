@@ -536,7 +536,27 @@ func (a *Adapter) VolumeInfo(pool, name string) (virt.VolumeInfo, error) {
 	if err != nil {
 		return virt.VolumeInfo{}, a.wrap(err, "info of volume %s", name)
 	}
-	return virt.VolumeInfo{Capacity: capacity, Allocation: allocation}, nil
+	info := virt.VolumeInfo{Capacity: capacity, Allocation: allocation}
+	x, err := a.volumeXML(v)
+	if err != nil {
+		return virt.VolumeInfo{}, err
+	}
+	if x.Target != nil && x.Target.Timestamps != nil {
+		info.Written = x.Target.Timestamps.Mtime
+	}
+	return info, nil
+}
+
+func (a *Adapter) volumeXML(v golibvirt.StorageVol) (libvirtxml.StorageVolume, error) {
+	var x libvirtxml.StorageVolume
+	text, err := a.l.StorageVolGetXMLDesc(v, 0)
+	if err != nil {
+		return x, a.wrap(err, "XML of volume %s", v.Name)
+	}
+	if err := x.Unmarshal(text); err != nil {
+		return x, failure.Wrap(failure.Failed, err, "XML of volume %s", v.Name)
+	}
+	return x, nil
 }
 
 func (a *Adapter) VolumeByPath(path string) (string, string, error) {
@@ -552,13 +572,9 @@ func (a *Adapter) VolumeBacking(pool, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	text, err := a.l.StorageVolGetXMLDesc(v, 0)
+	x, err := a.volumeXML(v)
 	if err != nil {
-		return "", a.wrap(err, "XML of volume %s", name)
-	}
-	var x libvirtxml.StorageVolume
-	if err := x.Unmarshal(text); err != nil {
-		return "", failure.Wrap(failure.Failed, err, "XML of volume %s", name)
+		return "", err
 	}
 	if x.BackingStore == nil {
 		return "", nil
