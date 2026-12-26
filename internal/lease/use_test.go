@@ -185,7 +185,7 @@ func rebootable(t *testing.T, sh *rebootShell, extra string) (lease.Env, lease.L
 		sh.after = virt.StateShutOff
 	}
 	var out bytes.Buffer
-	e.Out, e.H = &out, screen{f}
+	e.Out, e.H = &out, &virttest.PromptScreen{Fake: f}
 	e.Shell = func(string) guest.Shell { return sh }
 	return e, l, &out
 }
@@ -322,7 +322,7 @@ func TestRebootRepairsALeaseThatIsOff(t *testing.T) {
 func TestRebootTypesTheDiskPassword(t *testing.T) {
 	sh := &rebootShell{}
 	e, l, out := rebootable(t, sh, "luks = true\ndisk_password_pass = \"werft/guest-password\"\n")
-	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
 	before := len(sh.f.Calls())
 	_, err := lease.Reboot(e, l.ID, false)
 	must(t, err)
@@ -333,7 +333,7 @@ func TestRebootTypesTheDiskPassword(t *testing.T) {
 		t.Errorf("the output shows the disk password: %q", out.String())
 	}
 
-	e.Secrets = store{}
+	e.Secrets = virttest.Secrets{}
 	ran := len(sh.cmds)
 	if _, err := lease.Reboot(e, l.ID, false); !failure.Is(err, failure.SecretUnavailable) || len(sh.cmds) != ran {
 		t.Errorf("Reboot without the disk password = %v after %q, want secret_unavailable before any command", err, sh.cmds[ran:])

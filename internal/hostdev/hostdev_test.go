@@ -10,8 +10,7 @@ import (
 	"github.com/hk9890/werft/internal/hostdev"
 )
 
-// stubs puts findmnt, udevadm, fuser and udisksctl on PATH, as vm_test.sh
-// does. The stick is mounted at $STICK_MOUNT from /dev/sdz1, or from the
+// stubs puts findmnt, udevadm, fuser and udisksctl on PATH. The stick is mounted at $STICK_MOUNT from /dev/sdz1, or from the
 // whole disk /dev/sdz with STICK_WHOLE_DISK=1. Each call goes to the log.
 func stubs(t *testing.T) (log string) {
 	t.Helper()

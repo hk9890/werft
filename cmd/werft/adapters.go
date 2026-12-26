@@ -23,7 +23,8 @@ import (
 // guestDir is where upload puts files in a guest. A boot empties it.
 const guestDir = "/tmp/werft-provision"
 
-// buildVMRun wires the real adapters into a run on build VM name. It takes
+// buildVMRun wires the hypervisor, shell and host of c into a run on build VM
+// name. It takes
 // the domain locks of name and of its clone, and writes the werft
 // ssh_config. close releases what it holds.
 func (c *cli) buildVMRun(name string, yes bool, out io.Writer) (r *pipeline.Run, close func(), err error) {
@@ -80,9 +81,9 @@ func (c *cli) newBuildVMRun(name string, yes bool, out io.Writer, p pipeline.Pro
 	}
 	r = (&pipeline.Run{
 		H:         h,
-		Shell:     guest.OpenSSH{Config: dir.SSHConfig()},
-		KeyShell:  guest.OpenSSH{Config: dir.SSHConfig(), KeyOnly: true},
-		Host:      steps.System{User: u.Username, Out: out},
+		Shell:     c.shell(guest.OpenSSH{Config: dir.SSHConfig()}),
+		KeyShell:  c.shell(guest.OpenSSH{Config: dir.SSHConfig(), KeyOnly: true}),
+		Host:      c.host(u.Username, out),
 		Secrets:   c.secretStore(),
 		Prompter:  p,
 		Out:       out,
@@ -122,10 +123,17 @@ func lockBuildVM(dir state.Dir, name string) (unlock func(), err error) {
 
 func dialLibvirt() (virt.Hypervisor, error) { return libvirt.Dial() }
 
+func openSSH(o guest.OpenSSH) guest.Shell { return o }
+
+func hostSystem(user string, out io.Writer) pipeline.Host { return steps.System{User: user, Out: out} }
+
+// leaseShell logs in with the ssh_config of a lease.
+func (c *cli) leaseShell(config string) guest.Shell { return c.shell(guest.OpenSSH{Config: config}) }
+
 // rootShell is a shell that logs in as root with a new key pair, and the
 // public half of the key. The seal gives it to the guest as a credential.
 // cleanup removes the key.
-func rootShell() (sh guest.Shell, pubkey string, cleanup func(), err error) {
+func (c *cli) rootShell() (sh guest.Shell, pubkey string, cleanup func(), err error) {
 	tmp, err := os.MkdirTemp("", "werft-seal-")
 	if err != nil {
 		return nil, "", nil, failure.Wrap(failure.Failed, err, "create a directory for the seal key")
@@ -144,7 +152,7 @@ func rootShell() (sh guest.Shell, pubkey string, cleanup func(), err error) {
 		cleanup()
 		return nil, "", nil, failure.Wrap(failure.Failed, err, "set up the seal key")
 	}
-	return guest.OpenSSH{Config: config, KeepAlive: true}, strings.TrimSpace(string(pub)), cleanup, nil
+	return c.shell(guest.OpenSSH{Config: config, KeepAlive: true}), strings.TrimSpace(string(pub)), cleanup, nil
 }
 
 // openViewer opens virt-viewer in a session of its own, so the window

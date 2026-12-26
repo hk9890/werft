@@ -1,118 +1,18 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
-	"image"
-	"image/color"
-	"image/png"
-	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hk9890/werft/internal/console"
-	"github.com/hk9890/werft/internal/failure"
-	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/virt"
 	"github.com/hk9890/werft/internal/virttest"
 )
-
-// lifecycleVM has its disk in the default pool and its NVRAM in nvramDir.
-func lifecycleVM(nvramDir string) string {
-	return `<domain type='kvm'><name>vm1</name><os><type>hvm</type>
-<loader readonly='yes' type='pflash'>/usr/share/OVMF/OVMF_CODE_4M.fd</loader>
-<nvram format='raw'>` + nvramDir + `/vm1_VARS.fd</nvram></os><devices>
-<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='/img/vm1.qcow2'/><target dev='vda'/></disk>
-<interface type='network'><mac address='52:54:00:00:00:01'/><source network='default'/></interface>
-</devices></domain>`
-}
-
-type lifecycleHost struct {
-	fake     *virttest.Fake
-	nvramDir string
-	viewed   []string
-	viewErr  error
-	// lease is the DHCP lease the guest takes during the first wait.
-	lease *virt.DHCPLease
-	// secrets is the keyring and pass of the host; screen shows a console
-	// with a prompt, so start can type a disk password.
-	secrets secret.Store
-	screen  bool
-	// tty makes stdin a terminal whose answer is answer, else answerErr.
-	tty       bool
-	answer    string
-	answerErr error
-	// keysAtView is the number of keys sent before each viewer opened.
-	keysAtView []int
-	// sshAnswersAt is the number of screenshots from which the probe of
-	// start sees an open disk, 0 for never; shots counts the screenshots of
-	// the prompt screen. oldViewer is a viewer window that an earlier run
-	// left open.
-	sshAnswersAt, shots int
-	oldViewer           bool
-}
-
-func newLifecycleHost(t *testing.T) *lifecycleHost {
-	t.Helper()
-	f := virttest.New()
-	if err := virt.EnsurePool(f, "default", "/img"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.CreateVolume("default", "<volume><name>vm1.qcow2</name><capacity unit='G'>20</capacity></volume>"); err != nil {
-		t.Fatal(err)
-	}
-	dir := t.TempDir()
-	if _, err := f.DefineDomain(lifecycleVM(dir)); err != nil {
-		t.Fatal(err)
-	}
-	return &lifecycleHost{fake: f, nvramDir: dir, secrets: keyring("")}
-}
-
-func (lh *lifecycleHost) setLUKS(t *testing.T) {
-	t.Helper()
-	if err := lh.fake.SetDomainDescription("vm1", "vm: the disk asks for the guest password at boot"); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func (lh *lifecycleHost) run(args ...string) result {
-	var out, errOut bytes.Buffer
-	c := &cli{
-		stdin: strings.NewReader(""), stdout: &out, stderr: &errOut,
-		dial: func() (virt.Hypervisor, error) {
-			if lh.screen {
-				return promptScreen{lh.fake, &lh.shots}, nil
-			}
-			return lh.fake, nil
-		},
-		secrets: lh.secrets,
-		sleep: func(time.Duration) {
-			if lh.lease != nil {
-				lh.fake.AddDHCPLease("default", *lh.lease)
-				lh.lease = nil
-			}
-		},
-		tty:        lh.tty,
-		readSecret: func() (string, error) { return lh.answer, lh.answerErr },
-		openViewer: func(domain string) error {
-			lh.keysAtView = append(lh.keysAtView, len(lh.fake.SentKeys(domain)))
-			lh.viewed = append(lh.viewed, domain)
-			return lh.viewErr
-		},
-		earlierViewer: func(string) bool { return lh.oldViewer },
-		diskOpened: func(context.Context, virt.Hypervisor, string) func() bool {
-			return func() bool { return lh.sshAnswersAt > 0 && lh.shots >= lh.sshAnswersAt }
-		},
-	}
-	code := c.run(args)
-	return result{code: code, stdout: out.String(), stderr: errOut.String()}
-}
 
 func TestListText(t *testing.T) {
 	lh := newLifecycleHost(t)
@@ -157,7 +57,7 @@ func TestListJSON(t *testing.T) {
 	if r.code != 0 || len(doc) != 2 {
 		t.Fatalf("list --json = %+v", r)
 	}
-	want := map[string]any{"name": "vm1", "state": "shut off", "used_bytes": float64(0), "size_bytes": float64(20 << 30), "reset_points": float64(0), "luks": false, "address": "", "lease": false}
+	want := map[string]any{"name": "vm1", "state": "shut off", "used_bytes": float64(0), "size_bytes": float64(20 << 30), "reset_point_count": float64(0), "luks": false, "address": "", "lease": false}
 	if !reflect.DeepEqual(doc[0], want) {
 		t.Errorf("entry = %v, want %v", doc[0], want)
 	}
@@ -239,38 +139,6 @@ func TestStartTellsAboutTheDiskPassword(t *testing.T) {
 	if r.code != 0 || !strings.Contains(r.stderr, "Type it in the open viewer window") || strings.Contains(r.stderr, "werft start --view") {
 		t.Errorf("start --view of a LUKS VM = %+v", r)
 	}
-}
-
-// promptScreen shows a console that is not blank: the disk password prompt.
-// promptScreen shows a still prompt and counts its screenshots in shots.
-type promptScreen struct {
-	*virttest.Fake
-	shots *int
-}
-
-func (s promptScreen) Screenshot(domain string, w io.Writer) (string, error) {
-	if _, err := s.Fake.Screenshot(domain, io.Discard); err != nil {
-		return "", err
-	}
-	*s.shots++
-	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
-	img.Set(1, 1, color.White)
-	return "image/png", png.Encode(w, img)
-}
-
-// keyring is a keyring with one item, service=werft username=tester, and an
-// empty pass. An empty keyring gives nothing, so no test reads the host's.
-type keyring string
-
-func (k keyring) Lookup(attributes map[string]string) (string, error) {
-	if k != "" && secret.Attributes(attributes) == "service=werft username=tester" {
-		return string(k), nil
-	}
-	return "", failure.New(failure.SecretUnavailable, "no item")
-}
-
-func (keyring) Show(entry string) (string, error) {
-	return "", failure.New(failure.SecretUnavailable, "pass show %s failed", entry)
 }
 
 // writeRecipe makes the recipe of every build VM name its guest password

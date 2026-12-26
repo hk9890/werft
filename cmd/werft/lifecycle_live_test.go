@@ -3,14 +3,12 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hk9890/werft/internal/domxml"
+	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/virt"
 )
@@ -26,7 +24,7 @@ func TestLifecycleLive(t *testing.T) {
 	livetest.Must(t, h.SetDomainDescription(g.Name, domxml.LUKSMarker), "set LUKS marker")
 
 	e := listEntry(t, g.Name)
-	if e["state"] != "shut off" || e["reset_points"] != float64(1) || e["luks"] != true ||
+	if e["state"] != "shut off" || e["reset_point_count"] != float64(1) || e["luks"] != true ||
 		e["size_bytes"] != float64(10<<30) || e["used_bytes"] == nil || e["address"] != "" {
 		t.Errorf("list entry of the shut-off domain = %v", e)
 	}
@@ -66,51 +64,21 @@ func TestLifecycleLive(t *testing.T) {
 	}
 }
 
-func werftJSON(t *testing.T, code int, args ...string) map[string]any {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	c := &cli{
-		stdout: &out, stderr: &errOut, dial: dialLibvirt, sleep: time.Sleep,
-		openViewer: func(string) error { t.Fatal("a viewer opened"); return nil },
+// TestStopOfATransientDomainLive: libvirt forgets a transient domain once it
+// shut down, and werft stop counts that as shut down. Control: the domain
+// still runs after the undefine made it transient.
+func TestStopOfATransientDomainLive(t *testing.T) {
+	h := livetest.Connect(t)
+	g := livetest.NewGuest(t, h, "werft-test-lc-transient")
+	g.Boot()
+	livetest.Must(t, h.UndefineDomain(g.Name, virt.UndefineKeepNVRAM), "undefine the running domain")
+	if s, err := h.DomainState(g.Name); err != nil || s != virt.StateRunning {
+		t.Fatalf("control: state after the undefine = %v, %v, want running", s, err)
 	}
-	if got := c.run(append([]string{"--json"}, args...)); got != code {
-		t.Fatalf("werft %q exited %d, want %d\nstdout: %s\nstderr: %s", args, got, code, out.String(), errOut.String())
+	if doc := werftJSON(t, 0, "stop", g.Name); doc["result"] != "shut_down" {
+		t.Errorf("stop = %v", doc)
 	}
-	var doc map[string]any
-	livetest.Must(t, json.Unmarshal(out.Bytes(), &doc), "parse the output of werft "+strings.Join(args, " "))
-	return doc
-}
-
-func listEntry(t *testing.T, name string) map[string]any {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	c := &cli{stdout: &out, stderr: &errOut, dial: dialLibvirt}
-	if code := c.run([]string{"--json", "list"}); code != 0 {
-		t.Fatalf("werft list exited %d: %s", code, errOut.String())
-	}
-	var entries []map[string]any
-	livetest.Must(t, json.Unmarshal(out.Bytes(), &entries), "parse the output of werft list")
-	for _, e := range entries {
-		if e["name"] == name {
-			return e
-		}
-	}
-	t.Fatalf("werft list has no %s: %s", name, out.String())
-	return nil
-}
-
-// waitSSH waits until the guest answers, so it has booted far enough to
-// react to an ACPI shutdown.
-func waitSSH(t *testing.T, g *livetest.Guest) {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
-		if _, err := g.SSH("true"); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no SSH over vsock/%d\nconsole:\n%s", g.CID, livetest.ConsoleTail(g.H, g.ConsoleVolume()))
-		}
-		time.Sleep(5 * time.Second)
+	if _, err := h.Domain(g.Name); !failure.Is(err, failure.NotFound) {
+		t.Errorf("the transient domain is left: %v", err)
 	}
 }

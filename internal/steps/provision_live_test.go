@@ -21,6 +21,7 @@ import (
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/steps"
 	"github.com/hk9890/werft/internal/virt"
+	"github.com/hk9890/werft/internal/virt/libvirt"
 )
 
 const liveRecipe = `
@@ -152,7 +153,7 @@ func TestProvisionLive(t *testing.T) {
 		H: h, Shell: r.Shell, Host: noHost{}, Prompter: noPrompter{}, Out: testWriter{t}, Yes: true,
 		BuildVM: g.Name, Domain: g.Name, User: "root", SSHConfig: sshConfig,
 	}).Init()
-	if err := pipeline.Execute(again, []pipeline.Entry{{Name: "clone", Step: steps.Clone{}}}); err != nil {
+	if err := pipeline.Execute(again, []pipeline.Entry{{Name: "clone", Step: steps.Clone{Bases: []string{""}}}}); err != nil {
 		t.Fatalf("replace %s: %v", clone, err)
 	}
 	if _, err := h.Domain(clone); err != nil {
@@ -162,7 +163,7 @@ func TestProvisionLive(t *testing.T) {
 
 // removeClone removes the clone a provision run made, with its NVRAM and
 // its disk volume. It refuses a name without the live-test prefix.
-func removeClone(t *testing.T, h virt.Hypervisor, name string) {
+func removeClone(t *testing.T, h *libvirt.Adapter, name string) {
 	t.Helper()
 	if !strings.HasPrefix(name, livetest.DomainPrefix) {
 		t.Fatalf("clone %q does not start with %q", name, livetest.DomainPrefix)

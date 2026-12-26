@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -75,6 +76,17 @@ func LastLine(s string) string {
 // Quote makes s one word for a POSIX shell.
 func Quote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)
+
+// Word is s as one word of a command line that a person reads: quoted only
+// when it has a character the shell reads.
+func Word(s string) string {
+	if shellSafe.MatchString(s) {
+		return s
+	}
+	return Quote(s)
 }
 
 // ScriptCommand runs script with sh, with args as its $1... The script

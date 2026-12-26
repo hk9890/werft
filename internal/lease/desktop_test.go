@@ -65,7 +65,7 @@ func desktopEnv(t *testing.T, f *virttest.Fake, sh *desktopShell) lease.Env {
 	sh.f, sh.stdin = f, map[string]string{}
 	e := env(t, f, &shell{})
 	e.Shell = func(string) guest.Shell { return sh }
-	e.H = screen{f}
+	e.H = &virttest.PromptScreen{Fake: f}
 	e.GuestDir = "/tmp/werft-provision"
 	return e
 }
@@ -81,7 +81,7 @@ func TestStartDesktopLogsInOnUbuntu(t *testing.T) {
 	e := desktopEnv(t, f, sh)
 	var out bytes.Buffer
 	e.Out = &out
-	e.Secrets, e.Terminal = store{"service=werft username=tester": "gpw"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"service=werft username=tester": "gpw"}, virttest.NoTerminal{}
 	l, err := lease.Start(e, record(), lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword})
 	must(t, err)
 
@@ -123,7 +123,7 @@ func TestRebootRepairsADesktopLease(t *testing.T) {
 		f := world(t)
 		sh := &desktopShell{session: true}
 		e := desktopEnv(t, f, sh)
-		e.Secrets, e.Terminal = store{"service=werft username=tester": "gpw"}, noTerminal{}
+		e.Secrets, e.Terminal = virttest.Secrets{"service=werft username=tester": "gpw"}, virttest.NoTerminal{}
 		must(t, os.WriteFile(e.Dir.Images(), []byte(catalogTOML+"user = \"tester\"\nfamily = \"ubuntu\"\nsystemd = 259\n"), 0o600))
 		l, err := lease.Start(e, record(), lease.Options{Owner: "agent", Desktop: desktop, GuestPassword: guestPassword})
 		must(t, err)
@@ -161,7 +161,7 @@ func TestStartDesktopWarns(t *testing.T) {
 		var out bytes.Buffer
 		e.Out = &out
 		e.Shell = func(string) guest.Shell { return failing{sh, part} }
-		e.Secrets, e.Terminal = store{"service=werft username=tester": "gpw"}, noTerminal{}
+		e.Secrets, e.Terminal = virttest.Secrets{"service=werft username=tester": "gpw"}, virttest.NoTerminal{}
 		_, err := lease.Start(e, record(), lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword})
 		must(t, err)
 		if n := strings.Count(out.String(), "warning:"); n != 1 || !strings.Contains(out.String(), want) {
@@ -180,7 +180,7 @@ func TestStartDesktopOnSystemd255(t *testing.T) {
 	e := desktopEnv(t, f, sh)
 	var out bytes.Buffer
 	e.Out = &out
-	e.Secrets, e.Terminal = store{"service=werft username=tester": "gpw"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"service=werft username=tester": "gpw"}, virttest.NoTerminal{}
 	added := false
 	e.Sleep = func(time.Duration) {
 		if !added {
@@ -217,7 +217,7 @@ func TestStartDesktopOnOmarchy(t *testing.T) {
 	e := desktopEnv(t, f, sh)
 	e.Families["omarchy"] = config.Family{Detect: "[ -d /usr/share/omarchy ]", Session: "Hyprland"}
 	reads := 0
-	e.Secrets, e.Terminal = counting{store{"werft/guest-password": "pw"}, &reads}, noTerminal{}
+	e.Secrets, e.Terminal = counting{virttest.Secrets{"werft/guest-password": "pw"}, &reads}, virttest.NoTerminal{}
 	rec := luksRecord()
 	rec.Family = "omarchy"
 	if _, err := lease.Start(e, rec, lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword}); err != nil {
@@ -240,20 +240,20 @@ func TestStartDesktopOnOmarchy(t *testing.T) {
 	}
 }
 
-// counting is a store that counts its reads.
+// counting is a virttest.Secrets that counts its reads.
 type counting struct {
-	store
+	virttest.Secrets
 	n *int
 }
 
 func (c counting) Show(entry string) (string, error) {
 	*c.n++
-	return c.store.Show(entry)
+	return c.Secrets.Show(entry)
 }
 
 func (c counting) Lookup(attributes map[string]string) (string, error) {
 	*c.n++
-	return c.store.Lookup(attributes)
+	return c.Secrets.Lookup(attributes)
 }
 
 // TestStartDesktopWithoutTheGuestPassword: a desktop lease that cannot read
@@ -271,7 +271,7 @@ func TestStartDesktopWithoutTheGuestPassword(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := world(t)
 			e := env(t, f, &shell{up: true})
-			e.Secrets, e.Terminal = store{}, noTerminal{}
+			e.Secrets, e.Terminal = virttest.Secrets{}, virttest.NoTerminal{}
 			before := len(f.Calls())
 			_, err := lease.Start(e, record(), lease.Options{Owner: "agent", Desktop: true, GuestPassword: tt.spec})
 			if !failure.Is(err, failure.SecretUnavailable) {
@@ -292,7 +292,7 @@ func TestStartDesktopWithoutTheGuestPassword(t *testing.T) {
 	}
 	f := world(t)
 	e := env(t, f, &shell{up: true})
-	e.Secrets, e.Terminal = store{}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{}, virttest.NoTerminal{}
 	if _, err := lease.Start(e, record(), lease.Options{Owner: "agent", GuestPassword: guestPassword}); err != nil {
 		t.Errorf("control: a lease without --desktop = %v, want no password read", err)
 	}
@@ -308,7 +308,7 @@ func TestStartDesktopWithoutASession(t *testing.T) {
 		e := env(t, f, &shell{up: true})
 		e.Families["server"] = config.Family{Detect: "[ -f /etc/server ]"}
 		reads := 0
-		e.Secrets, e.Terminal = counting{store{}, &reads}, noTerminal{}
+		e.Secrets, e.Terminal = counting{virttest.Secrets{}, &reads}, virttest.NoTerminal{}
 		rec := record()
 		rec.Family = family
 		before := len(f.Calls())
@@ -328,7 +328,7 @@ func TestStartDesktopWithoutASessionReleasesTheLease(t *testing.T) {
 	f := world(t)
 	sh := &desktopShell{}
 	e := desktopEnv(t, f, sh)
-	e.Secrets, e.Terminal = store{"service=werft username=tester": "gpw"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"service=werft username=tester": "gpw"}, virttest.NoTerminal{}
 	l, err := lease.Start(e, record(), lease.Options{Owner: "agent", Desktop: true, GuestPassword: guestPassword})
 	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "no desktop session") || !strings.Contains(err.Error(), "it is released") {
 		t.Fatalf("Start = %v, want a released lease with a session timeout", err)

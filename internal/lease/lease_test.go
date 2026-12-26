@@ -6,9 +6,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	stdimage "image"
-	"image/color"
-	"image/png"
 	"io"
 	"os"
 	"os/exec"
@@ -18,101 +15,15 @@ import (
 	"testing"
 	"time"
 
-	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/image"
 	"github.com/hk9890/werft/internal/lease"
-	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/state"
 	"github.com/hk9890/werft/internal/virt"
 	"github.com/hk9890/werft/internal/virttest"
 )
-
-// stockDomain is the definition seal keeps: the build VM on the stock
-// volumes, with an installer ISO it leaves shared.
-const stockDomain = `<domain type='kvm'><name>vm-plain-20261102</name><title>build VM</title><memory unit='MiB'>1024</memory><os firmware='efi'>
-<type arch='x86_64' machine='q35'>hvm</type>
-<loader readonly='yes' type='pflash'>/usr/share/OVMF/OVMF_CODE_4M.fd</loader>
-<nvram format='qcow2'>/werft/vm-plain-20261102_VARS.qcow2</nvram></os><devices>
-<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='/werft/vm-plain-20261102.qcow2'/><target dev='vda'/></disk>
-<disk type='file' device='cdrom'><driver name='qemu' type='raw'/><source file='/iso'/><target dev='sda'/><readonly/></disk>
-<interface type='network'><mac address='52:54:00:00:00:01'/><source network='default'/></interface>
-<vsock model='virtio'><cid auto='yes'/></vsock>
-</devices></domain>`
-
-func record() image.Record {
-	return image.Record{
-		Name: "vm-plain-20261102", Image: "vm", Tier: "plain", Version: "20261102", Source: "vm", Label: "provision-base",
-		Pool: "werft", Disk: "vm-plain-20261102.qcow2", NVRAM: "vm-plain-20261102_VARS.qcow2",
-		User: "tester", Family: "ubuntu", Systemd: 259, Domain: stockDomain,
-	}
-}
-
-func world(t *testing.T) *virttest.Fake {
-	t.Helper()
-	f := virttest.New()
-	must(t, virt.EnsurePool(f, "werft", "/werft"))
-	_, err := f.CreateVolume("werft", "<volume><name>vm-plain-20261102.qcow2</name><capacity unit='G'>20</capacity></volume>")
-	must(t, err)
-	_, err = f.CreateVolume("werft", "<volume><name>vm-plain-20261102_VARS.qcow2</name><capacity>0</capacity></volume>")
-	must(t, err)
-	return f
-}
-
-func must(t *testing.T, err error) {
-	t.Helper()
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
-// shell answers a login when up says so, and logs the ssh_config and
-// address of each.
-type shell struct {
-	up bool
-	// said is what a failed login writes to stderr.
-	said   string
-	config string
-	logins []string
-}
-
-func (s *shell) Run(_ context.Context, addr guest.Addr, _ string, _ io.Reader, _, stderr io.Writer) error {
-	s.logins = append(s.logins, addr.String())
-	if !s.up {
-		_, _ = io.WriteString(stderr, s.said)
-		return errors.New("connection refused")
-	}
-	return nil
-}
-
-// catalogTOML is the images.toml that holds record().
-const catalogTOML = `[[image]]
-name = "vm-plain-20261102"
-image = "vm"
-tier = "plain"
-`
-
-func env(t *testing.T, f *virttest.Fake, sh *shell) lease.Env {
-	t.Helper()
-	dir := state.Dir(t.TempDir())
-	must(t, os.WriteFile(dir.Images(), []byte(catalogTOML), 0o600))
-	return lease.Env{
-		Ctx: context.Background(), H: f, Dir: dir, Prefix: "werft-", Families: config.Default().Families,
-		Shell: func(sshConfig string) guest.Shell { sh.config = sshConfig; return sh },
-		NewKey: func(path string) error {
-			if err := os.WriteFile(path, []byte("private"), 0o600); err != nil {
-				return err
-			}
-			return os.WriteFile(path+".pub", []byte("ssh-ed25519 AAAAlease werft\n"), 0o600)
-		},
-		Global: func() (func(), error) { return func() {}, nil },
-		Now:    func() time.Time { return time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC) },
-		Sleep:  func(time.Duration) {},
-		Out:    io.Discard,
-	}
-}
 
 func TestStart(t *testing.T) {
 	f := world(t)
@@ -285,7 +196,7 @@ func TestStartOverDHCP(t *testing.T) {
 	if strings.Contains(text, "<vsock") {
 		t.Errorf("a systemd 255 lease has a vsock device:\n%s", text)
 	}
-	creds := credentialsOf(t, text)
+	creds := virttest.CredentialsOf(t, text)
 	if len(creds) != 2 || len(creds["system.machine_id"]) != 32 {
 		t.Fatalf("credentials = %q, want system.machine_id and tmpfiles.extra", creds)
 	}
@@ -303,21 +214,6 @@ func TestStartOverDHCP(t *testing.T) {
 	}
 }
 
-// credentialsOf decodes the SMBIOS credentials of a domain definition.
-func credentialsOf(t *testing.T, text string) map[string]string {
-	t.Helper()
-	d, err := domxml.Parse(text)
-	must(t, err)
-	creds := map[string]string{}
-	for _, entry := range d.SysInfo[0].SMBIOS.OEMStrings.Entry {
-		name, value, _ := strings.Cut(strings.TrimPrefix(entry, "io.systemd.credential.binary:"), "=")
-		data, err := base64.StdEncoding.DecodeString(value)
-		must(t, err)
-		creds[name] = string(data)
-	}
-	return creds
-}
-
 // TestStartKeepsTheCredentialsAt259 pins the credentials of a guest with SSH
 // over vsock.
 func TestStartKeepsTheCredentialsAt259(t *testing.T) {
@@ -329,7 +225,7 @@ func TestStartKeepsTheCredentialsAt259(t *testing.T) {
 	if !strings.Contains(text, "<vsock") {
 		t.Errorf("the lease has no vsock device:\n%s", text)
 	}
-	creds := credentialsOf(t, text)
+	creds := virttest.CredentialsOf(t, text)
 	if len(creds["system.machine_id"]) != 32 {
 		t.Errorf("machine-id = %q", creds["system.machine_id"])
 	}
@@ -587,7 +483,7 @@ func TestRelease(t *testing.T) {
 	_, err = f.DefineDomain("<domain type='kvm'><name>werft-other-plain-" + l.ID + "</name></domain>")
 	must(t, err)
 
-	name, err := lease.Release(f, e.Dir, "werft-", l.ID)
+	name, err := lease.Release(e, l.ID)
 	if err != nil || name != l.Domain {
 		t.Fatalf("Release = %s, %v", name, err)
 	}
@@ -603,10 +499,10 @@ func TestRelease(t *testing.T) {
 	if _, err := os.Stat(e.Dir.Lease(l.ID)); !os.IsNotExist(err) {
 		t.Errorf("the lease directory is left: %v", err)
 	}
-	if name, err := lease.Release(f, e.Dir, "werft-", l.ID); err != nil || name != "" {
+	if name, err := lease.Release(e, l.ID); err != nil || name != "" {
 		t.Errorf("second Release = %q, %v", name, err)
 	}
-	if _, err := lease.Release(f, e.Dir, "werft-", "../.."); !failure.Is(err, failure.Usage) {
+	if _, err := lease.Release(e, "../.."); !failure.Is(err, failure.Usage) {
 		t.Errorf("Release of a path = %v, want usage", err)
 	}
 }
@@ -619,56 +515,16 @@ func TestReleaseFinishesAHalfDoneRelease(t *testing.T) {
 	l, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
 	must(t, err)
 	f.FailOn("UndefineDomain", failure.New(failure.Failed, "injected"))
-	if _, err := lease.Release(f, e.Dir, "werft-", l.ID); err == nil {
+	if _, err := lease.Release(e, l.ID); err == nil {
 		t.Fatal("Release with a failing undefine succeeded")
 	}
 	f.FailOn("UndefineDomain", nil)
-	if name, err := lease.Release(f, e.Dir, "werft-", l.ID); err != nil || name != l.Domain {
+	if name, err := lease.Release(e, l.ID); err != nil || name != l.Domain {
 		t.Fatalf("second Release = %s, %v", name, err)
 	}
 	if _, err := f.Domain(l.Domain); !failure.Is(err, failure.NotFound) {
 		t.Errorf("%s is left: %v", l.Domain, err)
 	}
-}
-
-// screen is the fake whose every console shows a still prompt.
-type screen struct{ *virttest.Fake }
-
-func (s screen) Screenshot(domain string, w io.Writer) (string, error) {
-	if _, err := s.Fake.Screenshot(domain, io.Discard); err != nil {
-		return "", err
-	}
-	img := stdimage.NewRGBA(stdimage.Rect(0, 0, 4, 4))
-	img.Set(1, 1, color.White)
-	return "image/png", png.Encode(w, img)
-}
-
-// store is pass with one entry.
-type store map[string]string
-
-// Lookup finds a keyring item under its attributes as one key.
-func (s store) Lookup(attributes map[string]string) (string, error) {
-	return s.Show(secret.Attributes(attributes))
-}
-
-func (s store) Show(entry string) (string, error) {
-	if v, ok := s[entry]; ok {
-		return v, nil
-	}
-	return "", failure.New(failure.SecretUnavailable, "pass show %s failed", entry)
-}
-
-// noTerminal is stdin that is no terminal, as for an agent.
-type noTerminal struct{}
-
-func (noTerminal) ReadSecret(prompt string) (string, error) {
-	return "", failure.New(failure.SecretUnavailable, "%s: stdin is no terminal to ask on", prompt)
-}
-
-func luksRecord() image.Record {
-	rec := record()
-	rec.LUKS, rec.DiskPasswordPass = true, "werft/guest-password"
-	return rec
 }
 
 // keyShell is a guest that answers SSH only once keys were typed: an
@@ -688,10 +544,10 @@ func TestStartTypesTheDiskPasswordOnce(t *testing.T) {
 	sh := &keyShell{f: f}
 	e := env(t, f, &sh.shell)
 	e.Shell = func(string) guest.Shell { return sh }
-	e.H = screen{f}
+	e.H = &virttest.PromptScreen{Fake: f}
 	var out bytes.Buffer
 	e.Out = &out
-	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
 	l, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
 	must(t, err)
 
@@ -718,7 +574,7 @@ func TestStartWithoutTheDiskPassword(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := world(t)
 			e := env(t, f, &shell{up: true})
-			e.Secrets, e.Terminal = store{}, noTerminal{}
+			e.Secrets, e.Terminal = virttest.Secrets{}, virttest.NoTerminal{}
 			before := len(f.Calls())
 			if _, err := lease.Start(e, rec, lease.Options{Owner: "agent"}); !failure.Is(err, failure.SecretUnavailable) {
 				t.Fatalf("Start = %v, want secret_unavailable", err)
@@ -738,10 +594,10 @@ func TestStartReadsTheDiskPasswordFromTheKeyring(t *testing.T) {
 	sh := &keyShell{f: f}
 	e := env(t, f, &sh.shell)
 	e.Shell = func(string) guest.Shell { return sh }
-	e.H = screen{f}
+	e.H = &virttest.PromptScreen{Fake: f}
 	var out bytes.Buffer
 	e.Out = &out
-	e.Secrets, e.Terminal = store{"service=werft username=tester": "kr"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"service=werft username=tester": "kr"}, virttest.NoTerminal{}
 	rec := luksRecord()
 	rec.DiskPasswordKeyring = map[string]string{"service": "werft", "username": "tester"}
 	l, err := lease.Start(e, rec, lease.Options{Owner: "agent"})
@@ -758,7 +614,7 @@ func TestStartReadsTheDiskPasswordFromTheKeyring(t *testing.T) {
 func TestStartWithALockedKeyringTellsWhatToDo(t *testing.T) {
 	f := world(t)
 	e := env(t, f, &shell{up: true})
-	e.Secrets, e.Terminal = store{}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{}, virttest.NoTerminal{}
 	rec := luksRecord()
 	rec.DiskPasswordKeyring, rec.DiskPasswordPass = map[string]string{"service": "werft", "username": "tester"}, ""
 	_, err := lease.Start(e, rec, lease.Options{Owner: "agent"})
@@ -778,7 +634,7 @@ func TestStartWithALockedKeyringTellsWhatToDo(t *testing.T) {
 func TestStartWithALockedPasswordStoreTellsWhatToDo(t *testing.T) {
 	f := world(t)
 	e := env(t, f, &shell{up: true})
-	e.Secrets, e.Terminal = store{}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{}, virttest.NoTerminal{}
 	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
 	if !failure.Is(err, failure.SecretUnavailable) {
 		t.Fatalf("Start = %v, want secret_unavailable", err)
@@ -793,7 +649,7 @@ func TestStartWithALockedPasswordStoreTellsWhatToDo(t *testing.T) {
 func TestStartRefusesAnUntypeablePassword(t *testing.T) {
 	f := world(t)
 	e := env(t, f, &shell{up: true})
-	e.Secrets, e.Terminal = store{"werft/guest-password": "pässword"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pässword"}, virttest.NoTerminal{}
 	before := len(f.Calls())
 	if _, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"}); !failure.Is(err, failure.Usage) || strings.Contains(err.Error(), "pässword") {
 		t.Fatalf("Start = %v, want usage without the password", err)
@@ -811,8 +667,8 @@ func TestStartRefusesAnUntypeablePassword(t *testing.T) {
 func TestStartOfARefusedPasswordNamesNoRemovedDomain(t *testing.T) {
 	f := world(t)
 	e := env(t, f, &shell{})
-	e.H = screen{f}
-	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	e.H = &virttest.PromptScreen{Fake: f}
+	e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
 	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
 	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "refused the typed password") {
 		t.Fatalf("Start = %v, want a timeout that names the password", err)
@@ -827,8 +683,8 @@ func TestStartOfARefusedPasswordNamesNoRemovedDomain(t *testing.T) {
 func TestStartOfARefusedKeyNamesNoDiskPassword(t *testing.T) {
 	f := world(t)
 	e := env(t, f, &shell{said: "tester@192.0.2.1: Permission denied (publickey).\n"})
-	e.H = screen{f}
-	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	e.H = &virttest.PromptScreen{Fake: f}
+	e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
 	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
 	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "Permission denied (publickey).") {
 		t.Fatalf("Start = %v, want a timeout with the ssh line", err)
@@ -843,8 +699,8 @@ func TestStartOfARefusedKeyNamesNoDiskPassword(t *testing.T) {
 func TestStartOfAnotherSSHErrorKeepsTheDiskPassword(t *testing.T) {
 	f := world(t)
 	e := env(t, f, &shell{said: "ssh: connect to host 192.0.2.1 port 22: Connection timed out\n"})
-	e.H = screen{f}
-	e.Secrets, e.Terminal = store{"werft/guest-password": "pw"}, noTerminal{}
+	e.H = &virttest.PromptScreen{Fake: f}
+	e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
 	_, err := lease.Start(e, luksRecord(), lease.Options{Owner: "agent"})
 	if !failure.Is(err, failure.Timeout) || !strings.Contains(err.Error(), "refused the typed password") ||
 		!strings.Contains(err.Error(), "the last ssh try said: ssh: connect to host 192.0.2.1 port 22: Connection timed out") {
@@ -879,5 +735,45 @@ func TestStartGivesAnSSHCommandAShellKeepsWhole(t *testing.T) {
 	must(t, err)
 	if got, want := string(out), "-F\n"+l.SSHConfig+"\n"+l.ID+"\n"; got != want {
 		t.Errorf("the shell reads %q as %q, want %q", l.SSH, got, want)
+	}
+}
+
+func TestStartRefusesALifetimeOutOfBounds(t *testing.T) {
+	for _, o := range []lease.Options{
+		{Lifetime: time.Second}, {Lifetime: lease.MinLifetime - 1}, {Lifetime: lease.MaxLifetime + 1},
+		{Lifetime: lease.MinDesktopLifetime - 1, Desktop: true},
+	} {
+		f := world(t)
+		before := len(f.Calls())
+		if _, err := lease.Start(env(t, f, &shell{up: true}), record(), o); !failure.Is(err, failure.Usage) {
+			t.Errorf("Start for %v, desktop %v = %v, want usage", o.Lifetime, o.Desktop, err)
+		}
+		if calls := f.Calls()[before:]; len(calls) > 0 {
+			t.Errorf("a refused lifetime called libvirt: %q", calls)
+		}
+	}
+}
+
+func TestStartRefusesASizeTheImageCannotTake(t *testing.T) {
+	f := world(t)
+	rec := record()
+	rec.Domain = strings.Replace(rec.Domain, "<memory ", "<maxMemory slots='4' unit='MiB'>4096</maxMemory><memory ", 1)
+	before := len(f.Calls())
+	if _, err := lease.Start(env(t, f, &shell{up: true}), rec, lease.Options{Memory: 2 << 30}); !failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "maxMemory") {
+		t.Errorf("Start = %v, want unsupported for the maxMemory", err)
+	}
+	if calls := f.Calls()[before:]; len(calls) > 0 {
+		t.Errorf("a refused size called libvirt: %q", calls)
+	}
+}
+
+// TestStartReportsWhyTheAddressIsUnknown: a lost connection is no missing
+// vsock device.
+func TestStartReportsWhyTheAddressIsUnknown(t *testing.T) {
+	f := world(t)
+	f.FailOn("DomainXML", failure.New(failure.Failed, "lost the connection to libvirt"))
+	_, err := lease.Start(env(t, f, &shell{up: true}), record(), lease.Options{Owner: "agent"})
+	if err == nil || !strings.Contains(err.Error(), "lost the connection to libvirt") || strings.Contains(err.Error(), "vsock CID") {
+		t.Errorf("Start = %v, want the libvirt error", err)
 	}
 }

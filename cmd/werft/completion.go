@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/guest"
 )
 
 func (c *cli) cmdCompletion(args []string) error {
@@ -106,21 +107,17 @@ func zshFlag(flagArgs string) string {
 	return fmt.Sprintf("%s=:%s:%s", name, strings.TrimPrefix(name, "--"), action)
 }
 
-func zshQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 func zshCompletion() (string, error) {
 	var b strings.Builder
 	b.WriteString(zshHead)
 	b.WriteString("\n_werft_commands() {\n  local -a commands=(\n")
 	for _, cmd := range commands {
-		fmt.Fprintf(&b, "    %s\n", zshQuote(cmd.name+":"+cmd.summary))
+		fmt.Fprintf(&b, "    %s\n", guest.Quote(cmd.name+":"+cmd.summary))
 	}
 	b.WriteString("  )\n  _describe -t commands 'werft command' commands\n}\n")
 	b.WriteString("\n_werft() {\n")
 	b.WriteString("  local curcontext=$curcontext state line _werft_prog=$words[1]\n")
-	fmt.Fprintf(&b, "  _arguments -C -A '-*' %s '1:command:->command' '*::argument:->argument'\n", zshQuote(zshJSONFlag))
+	fmt.Fprintf(&b, "  _arguments -C -A '-*' %s '1:command:->command' '*::argument:->argument'\n", guest.Quote(zshJSONFlag))
 	b.WriteString("  case $state in\n")
 	b.WriteString("    command) _werft_commands ;;\n")
 	b.WriteString("    argument)\n")
@@ -133,7 +130,7 @@ func zshCompletion() (string, error) {
 		}
 		quoted := make([]string, len(specs))
 		for i, spec := range specs {
-			quoted[i] = zshQuote(spec)
+			quoted[i] = guest.Quote(spec)
 		}
 		fmt.Fprintf(&b, "        %s) _arguments %s ;;\n", cmd.name, strings.Join(quoted, " "))
 	}

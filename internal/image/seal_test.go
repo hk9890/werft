@@ -5,9 +5,6 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
-	stdimage "image"
-	"image/color"
-	"image/png"
 	"io"
 	"os"
 	"path/filepath"
@@ -135,6 +132,7 @@ func TestPlanRefuses(t *testing.T) {
 		{"running", "vm", "provision-base", buildVM, func(f *virttest.Fake) { f.SetState("vm", virt.StateRunning) }, failure.Conflict},
 		{"no reset point", "vm", "provision-base", buildVM, func(f *virttest.Fake) { must(t, f.DeleteSnapshot("vm", "provision-base")) }, failure.NotFound},
 		{"two writable disks", "vm", "provision-base", secondDisk, nil, failure.Unsupported},
+		{"network disk", "vm", "provision-base", strings.Replace(buildVM, "<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='/img/vm.qcow2'/>", "<disk type='network' device='disk'><driver name='qemu' type='qcow2'/><source protocol='nbd' name='vm'/>", 1), nil, failure.Unsupported},
 		{"no UEFI NVRAM", "vm", "provision-base", bios, nil, failure.Unsupported},
 		{"disk in no pool", "vm", "provision-base", strings.Replace(buildVM, "/img/vm.qcow2", "/elsewhere/vm.qcow2", 1), nil, failure.NotFound},
 		{"NVRAM in no pool", "vm", "provision-base", strings.Replace(buildVM, "/nvram/vm_VARS.qcow2", "/elsewhere/vm_VARS.qcow2", 1), nil, failure.NotFound},
@@ -251,24 +249,6 @@ func (d dhcp) StartDomain(name string) error {
 	return nil
 }
 
-// credentialsOf decodes the SMBIOS credentials of a domain definition.
-func credentialsOf(t *testing.T, text string) map[string]string {
-	t.Helper()
-	d, err := domxml.Parse(text)
-	must(t, err)
-	creds := map[string]string{}
-	if len(d.SysInfo) == 0 {
-		return creds
-	}
-	for _, entry := range d.SysInfo[0].SMBIOS.OEMStrings.Entry {
-		name, value, _ := strings.Cut(strings.TrimPrefix(entry, "io.systemd.credential.binary:"), "=")
-		data, err := base64.StdEncoding.DecodeString(value)
-		must(t, err)
-		creds[name] = string(data)
-	}
-	return creds
-}
-
 func TestSeal255LogsInOverDHCP(t *testing.T) {
 	f := worldOf(t, withSystemd(255))
 	sh := &tcpShell{shell: shell{f: f}}
@@ -292,7 +272,7 @@ func TestSeal255LogsInOverDHCP(t *testing.T) {
 	want := map[string]string{"tmpfiles.extra": "d /root/.ssh 0700 root root -\n" +
 		"f /root/.ssh/authorized_keys 0600 root root -\n" +
 		"w+~ /root/.ssh/authorized_keys - - - - " + line + "\n"}
-	if got := credentialsOf(t, sh.xml); !reflect.DeepEqual(got, want) {
+	if got := virttest.CredentialsOf(t, sh.xml); !reflect.DeepEqual(got, want) {
 		t.Errorf("credentials = %q, want %q", got, want)
 	}
 	if got := strings.Join(sh.commands, ", "); got != "root@192.168.122.50 true, root@192.168.122.50 grep, root@192.168.122.50 sh" {
@@ -413,7 +393,7 @@ func TestSeal256KeepsTheVsockPath(t *testing.T) {
 			"ssh.ephemeral-authorized_keys-all":       "ssh-ed25519 AAAAseal seal\n",
 			"systemd.unit-dropin.sshd-vsock@.service": "[Service]\nExecStartPre=/usr/bin/ssh-keygen -A\n",
 		}
-		if got := credentialsOf(t, sh.xml); !reflect.DeepEqual(got, want) {
+		if got := virttest.CredentialsOf(t, sh.xml); !reflect.DeepEqual(got, want) {
 			t.Errorf("credentials = %q, want %q", got, want)
 		}
 		if got := strings.Join(sh.commands, ", "); got != "root@vsock/3 true, root@vsock/3 grep, root@vsock/3 sh" {
@@ -714,40 +694,6 @@ func fmtRun(err error) string {
 // luksVM is buildVM with the LUKS marker vm and prepare set.
 var luksVM = strings.Replace(buildVM, "<name>vm</name>", "<name>vm</name><description>my notes\n"+domxml.LUKSMarker+"</description>", 1)
 
-// screen is the fake whose every console shows a still prompt.
-type screen struct{ *virttest.Fake }
-
-func (s screen) Screenshot(domain string, w io.Writer) (string, error) {
-	if _, err := s.Fake.Screenshot(domain, io.Discard); err != nil {
-		return "", err
-	}
-	img := stdimage.NewRGBA(stdimage.Rect(0, 0, 4, 4))
-	img.Set(1, 1, color.White)
-	return "image/png", png.Encode(w, img)
-}
-
-// store is pass with one entry.
-type store map[string]string
-
-// Lookup finds a keyring item under its attributes as one key.
-func (s store) Lookup(attributes map[string]string) (string, error) {
-	return s.Show(secret.Attributes(attributes))
-}
-
-func (s store) Show(entry string) (string, error) {
-	if v, ok := s[entry]; ok {
-		return v, nil
-	}
-	return "", failure.New(failure.SecretUnavailable, "pass show %s failed", entry)
-}
-
-// noTerminal is stdin that is no terminal.
-type noTerminal struct{}
-
-func (noTerminal) ReadSecret(prompt string) (string, error) {
-	return "", failure.New(failure.SecretUnavailable, "%s: stdin is no terminal to ask on", prompt)
-}
-
 // TestPlanReadsTheLUKSMarkerOfTheResetPoint: the revert brings back the
 // definition of the reset point, so its marker counts.
 func TestPlanReadsTheLUKSMarkerOfTheResetPoint(t *testing.T) {
@@ -767,12 +713,12 @@ func TestSealTypesTheDiskPassword(t *testing.T) {
 	f := worldOf(t, luksVM)
 	sh := &shell{f: f}
 	e := env(t, f, sh)
-	e.H = screen{f}
+	e.H = &virttest.PromptScreen{Fake: f}
 	var out bytes.Buffer
 	e.Out = &out
 	keyring := map[string]string{"service": "werft", "username": "tester"}
 	e.DiskPassword = secret.Spec{Keyring: keyring, Pass: "werft/guest-password", Prompt: "Disk password of vm"}
-	e.Secrets, e.Terminal = store{"service=werft username=tester": "pw"}, noTerminal{}
+	e.Secrets, e.Terminal = virttest.Secrets{"service=werft username=tester": "pw"}, virttest.NoTerminal{}
 	s, err := image.Plan(f, "vm", "provision-base")
 	must(t, err)
 	rec, err := s.Run(e)
@@ -811,7 +757,7 @@ func TestSealRefusesWithoutAPasswordSource(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := worldOf(t, luksVM)
 			e := env(t, f, &shell{f: f})
-			e.DiskPassword, e.Secrets, e.Terminal = spec, store{}, noTerminal{}
+			e.DiskPassword, e.Secrets, e.Terminal = spec, virttest.Secrets{}, virttest.NoTerminal{}
 			s, err := image.Plan(f, "vm", "provision-base")
 			must(t, err)
 			before := len(f.Calls())
@@ -828,7 +774,7 @@ func TestSealRefusesWithoutAPasswordSource(t *testing.T) {
 func TestSealRefusesAnUntypeablePassword(t *testing.T) {
 	f := worldOf(t, luksVM)
 	e := env(t, f, &shell{f: f})
-	e.DiskPassword, e.Secrets, e.Terminal = secret.Spec{Pass: "werft/guest-password"}, store{"werft/guest-password": "pässword"}, noTerminal{}
+	e.DiskPassword, e.Secrets, e.Terminal = secret.Spec{Pass: "werft/guest-password"}, virttest.Secrets{"werft/guest-password": "pässword"}, virttest.NoTerminal{}
 	s, err := image.Plan(f, "vm", "provision-base")
 	must(t, err)
 	before := len(f.Calls())
@@ -872,7 +818,7 @@ func TestSealRefusesALUKSMarkerTheRevertChanged(t *testing.T) {
 			f := worldOf(t, tt.atResetPoint)
 			e := env(t, f, &shell{f: f})
 			e.H = redefine{f, tt.afterRevert}
-			e.DiskPassword, e.Secrets, e.Terminal = secret.Spec{Pass: "werft/guest-password"}, store{"werft/guest-password": "pw"}, noTerminal{}
+			e.DiskPassword, e.Secrets, e.Terminal = secret.Spec{Pass: "werft/guest-password"}, virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
 			s, err := image.Plan(f, "vm", "provision-base")
 			must(t, err)
 			if _, err := s.Run(e); !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "LUKS marker") {
@@ -901,8 +847,8 @@ func sealLUKS(t *testing.T, sh guest.Shell) error {
 	t.Helper()
 	f := worldOf(t, luksVM)
 	e := env(t, f, sh)
-	e.H = screen{f}
-	e.DiskPassword, e.Secrets, e.Terminal = secret.Spec{Pass: "werft/guest-password"}, store{"werft/guest-password": "pw"}, noTerminal{}
+	e.H = &virttest.PromptScreen{Fake: f}
+	e.DiskPassword, e.Secrets, e.Terminal = secret.Spec{Pass: "werft/guest-password"}, virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
 	s, err := image.Plan(f, "vm", "provision-base")
 	must(t, err)
 	_, err = s.Run(e)
@@ -989,5 +935,56 @@ func TestSealRefusesACatalogWithUnknownKeys(t *testing.T) {
 	}
 	if calls := strings.Join(f.Calls(), "\n"); strings.Contains(calls, "RevertSnapshot") {
 		t.Errorf("seal reset the build VM before the refusal:\n%s", calls)
+	}
+}
+
+// TestSealRefusesADiskOrNVRAMTheRevertChanged: Plan checked the volumes of
+// the reset point, so a build VM on other ones is not copied.
+func TestSealRefusesADiskOrNVRAMTheRevertChanged(t *testing.T) {
+	for name, afterRevert := range map[string]string{
+		"disk":  strings.Replace(buildVM, "/img/vm.qcow2", "/img/other.qcow2", 1),
+		"NVRAM": strings.Replace(buildVM, "/nvram/vm_VARS.qcow2", "/nvram/other_VARS.qcow2", 1),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := world(t)
+			_, err := f.CreateVolume("default", "<volume><name>other.qcow2</name><capacity>1</capacity></volume>")
+			must(t, err)
+			_, err = f.CreateVolume("nvram", "<volume><name>other_VARS.qcow2</name><capacity>0</capacity></volume>")
+			must(t, err)
+			e := env(t, f, &shell{f: f})
+			e.H = redefine{f, afterRevert}
+			s, err := image.Plan(f, "vm", "provision-base")
+			must(t, err)
+			if _, err := s.Run(e); !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "another disk or NVRAM") {
+				t.Fatalf("Run = %v, want failed for the changed %s", err, name)
+			}
+			for _, c := range f.Calls() {
+				if strings.HasPrefix(c, "CreateVolumeFrom ") || strings.HasPrefix(c, "StartDomain ") {
+					t.Errorf("Run went on after the changed %s: %s", name, c)
+				}
+			}
+		})
+	}
+}
+
+// lostState is a systemd 255 guest that stays up, on a host that loses
+// libvirt's state calls once the seal script ran.
+type lostState struct{ tcpShell }
+
+func (s *lostState) Run(ctx context.Context, addr guest.Addr, cmd string, in io.Reader, stdout, stderr io.Writer) error {
+	if strings.HasPrefix(cmd, "sh -c") {
+		s.f.FailOn("DomainState", failure.New(failure.Failed, "lost the connection to libvirt"))
+	}
+	return s.tcpShell.Run(ctx, addr, cmd, in, stdout, stderr)
+}
+
+func TestSealReportsALostConnectionAtThePoweroff(t *testing.T) {
+	f := worldOf(t, withSystemd(255))
+	e := env(t, f, &lostState{tcpShell{shell: shell{f: f}, noPoweroff: true}})
+	e.H = dhcp{f}
+	s, err := image.Plan(f, "vm", "provision-base")
+	must(t, err)
+	if _, err := s.Run(e); !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "lost the connection to libvirt") || strings.Contains(err.Error(), "did not power off") {
+		t.Errorf("Run = %v, want the libvirt error and no timeout", err)
 	}
 }

@@ -31,6 +31,8 @@ func TestDriveArguments(t *testing.T) {
 		{[]string{"type", "abc123", "hello", "world"}, "one text in quotes"},
 		{[]string{"key", "abc123"}, "key combinations"},
 		{[]string{"reboot"}, "one lease id"},
+		{[]string{"reboot", ""}, "one lease id"},
+		{[]string{"click", "abc123", "", "5"}, "x and y"},
 		{[]string{"screenshot", "abc123", "shot.png"}, "one lease id"},
 		{[]string{"screenshot", "abc123", "--region", "10x10"}, "--region is"},
 		{[]string{"screenshot", "abc123", "--region", "10x10+0+0x"}, "--region is"},
@@ -108,19 +110,6 @@ func TestKeyPressesNamedKeys(t *testing.T) {
 	if got := lh.fake.SentKeys(name); !slices.EqualFunc(got, [][]uint32{{56, 15}, {28}}, slices.Equal[[]uint32]) {
 		t.Errorf("keys = %v", got)
 	}
-}
-
-// fakeSSH puts an ssh in PATH that stands for the guest: body handles the
-// remote command in $last, and what it does not handle runs on this host.
-func fakeSSH(t *testing.T, body string) {
-	t.Helper()
-	bin := t.TempDir()
-	script := "#!/bin/sh\nfor last; do :; done\ncase $last in\n" + body + "\nesac\nexec sh -c \"$last\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("SHELL", "/bin/sh")
 }
 
 func TestClickPassesItsArguments(t *testing.T) {
@@ -208,6 +197,7 @@ func TestRebootCommand(t *testing.T) {
 	}{
 		{[]string{"--json", "reboot", "abc123"}, "asked\noff\n"},
 		{[]string{"--json", "reboot", "abc123", "--force"}, "off\n"},
+		{[]string{"--json", "reboot", "abc123", "-f"}, "off\n"},
 	} {
 		_ = os.Remove(log)
 		lh.fake.SetState(name, virt.StateRunning)

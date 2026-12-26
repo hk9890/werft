@@ -88,7 +88,10 @@ host, build VMs included, and changes none.
 
 ## Write a unit test
 
-- For a command, set `cli.dial` to a `virttest.New()` fake. Model: `cmd/werft/lifecycle_test.go`.
+- For a command, run it on `newLifecycleHost` in `cmd/werft/harness_test.go`. For a command that logs in
+  to a build VM, use `newWiredHost` in `cmd/werft/wiring_test.go`.
+- For a disk password, a secret store or a missing terminal, use the doubles in
+  `internal/virttest/doubles.go`.
 - For a provision step, use the fake world in `internal/steps/harness_test.go`.
 
 ## Write a live test

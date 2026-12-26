@@ -31,6 +31,7 @@ func TestLeaseArguments(t *testing.T) {
 		want string
 	}{
 		{[]string{"lease"}, 2, "one image name"},
+		{[]string{"lease", ""}, 2, "one image name"},
 		{[]string{"lease", "a", "b"}, 2, "one image name"},
 		{[]string{"lease", "--tier", "gold", "vm"}, 2, "plain or full"},
 		{[]string{"lease", "vm", "--tier", "full", "--owner", "agent"}, 3, "no stock image vm of tier full"},
@@ -195,49 +196,6 @@ func TestReleaseOwnerKeepsForeign(t *testing.T) {
 	}
 }
 
-// addLease puts a lease of owner agent made at created into the fake: its
-// overlay, its domain with lease metadata, and its lease directory with an
-// ssh_config.
-func addLease(t *testing.T, lh *lifecycleHost, id string, created time.Time) string {
-	t.Helper()
-	return addOwnedLease(t, lh, id, "agent", created)
-}
-
-// addOwnedLease is addLease with the owner.
-func addOwnedLease(t *testing.T, lh *lifecycleHost, id, owner string, created time.Time) string {
-	t.Helper()
-	name := "werft-vm-plain-" + id
-	if _, err := lh.fake.CreateVolume("default", "<volume><name>"+name+".qcow2</name><capacity>1</capacity></volume>"); err != nil {
-		t.Fatal(err)
-	}
-	dir, err := state.Root()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := lh.fake.DefineDomain(`<domain type='kvm'><name>` + name + `</name><metadata><werft:lease xmlns:werft='` + lease.Namespace + `'>` +
-		`<werft:owner>` + owner + `</werft:owner><werft:created>` + created.UTC().Format(time.RFC3339) + `</werft:created>` +
-		`<werft:expiry>` + created.Add(lease.Lifetime).UTC().Format(time.RFC3339) + `</werft:expiry><werft:stock>vm-plain-20261102</werft:stock>` +
-		`<werft:state>` + string(dir) + `</werft:state></werft:lease></metadata><devices><disk type='file' device='disk'><driver name='qemu' type='qcow2'/>` +
-		`<source file='/img/` + name + `.qcow2'/><target dev='vda'/></disk></devices></domain>`); err != nil {
-		t.Fatal(err)
-	}
-	lh.fake.SetState(name, virt.StateRunning)
-	if err := os.MkdirAll(dir.Lease(id), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := guest.WriteHostConfig(filepath.Join(dir.Lease(id), "ssh_config"), id, guest.Addr{User: "tester", Host: "vsock/7"}, "key"); err != nil {
-		t.Fatal(err)
-	}
-	return name
-}
-
-// setClock makes clock now until the test ends.
-func setClock(t *testing.T, now time.Time) {
-	old := clock
-	clock = func() time.Time { return now }
-	t.Cleanup(func() { clock = old })
-}
-
 // TestLeasesReapsFirst: werft leases releases an expired lease before it
 // lists the leases that stay. A shut-off lease has no address.
 func TestLeasesReapsFirst(t *testing.T) {
@@ -388,6 +346,7 @@ func TestLeaseCommandArguments(t *testing.T) {
 		{[]string{"leases", "x"}, "no arguments"},
 		{[]string{"reap", "x"}, "no arguments"},
 		{[]string{"extend"}, "one lease id"},
+		{[]string{"extend", ""}, "one lease id"},
 		{[]string{"extend", "a", "b"}, "one lease id"},
 		{[]string{"extend", "abc123", "--for", "soon"}, "invalid value"},
 	} {
@@ -532,9 +491,7 @@ func TestLeaseOptionArguments(t *testing.T) {
 // does the undefine, so the defined domain stays for the test to read.
 func TestLeaseStockGivesTheTier(t *testing.T) {
 	lh := stockHost(t, 8192)
-	saved := guestEnsureKey
-	guestEnsureKey = func(path string) error { return os.WriteFile(path+".pub", []byte("ssh-ed25519 AAAA test"), 0o600) }
-	t.Cleanup(func() { guestEnsureKey = saved })
+	stubKeys(t)
 	for _, v := range []string{"ubuntu-26-04-full-20261102.qcow2", "ubuntu-26-04-full-20261102_VARS.qcow2"} {
 		if _, err := lh.fake.CreateVolume("werft", "<volume><name>"+v+"</name><capacity unit='G'>20</capacity></volume>"); err != nil {
 			t.Fatal(err)
@@ -589,9 +546,7 @@ func TestLeaseStockGivesTheTier(t *testing.T) {
 func TestLeaseOptionsReachTheDomain(t *testing.T) {
 	lh := stockHost(t, 8192)
 	setClock(t, time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC))
-	saved := guestEnsureKey
-	guestEnsureKey = func(path string) error { return os.WriteFile(path+".pub", []byte("ssh-ed25519 AAAA test"), 0o600) }
-	t.Cleanup(func() { guestEnsureKey = saved })
+	stubKeys(t)
 	for _, v := range []string{"ubuntu-26-04-plain-20261030.qcow2", "ubuntu-26-04-plain-20261030_VARS.qcow2"} {
 		if _, err := lh.fake.CreateVolume("werft", "<volume><name>"+v+"</name><capacity unit='G'>20</capacity></volume>"); err != nil {
 			t.Fatal(err)

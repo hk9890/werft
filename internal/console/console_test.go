@@ -129,7 +129,7 @@ func TestType(t *testing.T) {
 	}
 }
 
-// The characters vm_test.sh types, each with its US key.
+// Shifted letters and punctuation, each with its US key.
 func TestTypeShiftedAndPunctuation(t *testing.T) {
 	f := running(t)
 	if err := console.Type(f, "vm", `Q!a-_"\`); err != nil {

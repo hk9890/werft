@@ -16,6 +16,7 @@ import (
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/virt"
+	"github.com/hk9890/werft/internal/virt/libvirt"
 )
 
 // memTotal is MemTotal of /proc/meminfo in bytes, the memory libvirt
@@ -38,18 +39,6 @@ func mustKind(t *testing.T, err error, want failure.Kind, what string) {
 	t.Helper()
 	if got := failure.KindOf(err); got != want {
 		t.Fatalf("%s: error %v has kind %q, want %q", what, err, got, want)
-	}
-}
-
-// eventually polls check until it holds or timeout passes.
-func eventually(t *testing.T, timeout time.Duration, what string, check func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(timeout)
-	for !check() {
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: not within %v", what, timeout)
-		}
-		time.Sleep(2 * time.Second)
 	}
 }
 
@@ -86,7 +75,7 @@ func TestAdapterBasics(t *testing.T) {
 	checkShutdownAndUndefine(t, h, g)
 }
 
-func checkLookup(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func checkLookup(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	d, err := h.Domain(g.Name)
 	livetest.Must(t, err, "lookup")
@@ -107,7 +96,7 @@ func checkLookup(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
 	mustKind(t, err, failure.NotFound, "lookup of a missing domain")
 }
 
-func checkDefineReservesTheName(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func checkDefineReservesTheName(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	x, err := h.DomainXML(g.Name, true)
 	livetest.Must(t, err, "inactive XML")
@@ -130,7 +119,7 @@ func checkDefineReservesTheName(t *testing.T, h virt.Hypervisor, g *livetest.Gue
 	mustKind(t, err, failure.Conflict, "define of a taken UUID under a new name")
 }
 
-func checkMetadataAndDescription(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func checkMetadataAndDescription(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	const uri = "https://github.com/hk9890/werft/test"
 	_, err := h.DomainMetadata(g.Name, uri)
@@ -159,7 +148,7 @@ func checkMetadataAndDescription(t *testing.T, h virt.Hypervisor, g *livetest.Gu
 	}
 }
 
-func checkSnapshots(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func checkSnapshots(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	livetest.Must(t, h.CreateSnapshot(g.Name, "s1", "first"), "create snapshot")
 	mustKind(t, h.CreateSnapshot(g.Name, "s1", ""), failure.Conflict, "second snapshot of one name")
@@ -182,7 +171,7 @@ func checkSnapshots(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
 	}
 }
 
-func checkVolumes(t *testing.T, h virt.Hypervisor, g *livetest.Guest, data string) {
+func checkVolumes(t *testing.T, h *libvirt.Adapter, g *livetest.Guest, data string) {
 	t.Helper()
 	info, err := h.PoolInfo(livetest.Pool)
 	livetest.Must(t, err, "pool info")
@@ -219,7 +208,7 @@ func checkVolumes(t *testing.T, h virt.Hypervisor, g *livetest.Guest, data strin
 	}
 }
 
-func checkRunningDomain(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func checkRunningDomain(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	if s, err := h.DomainState(g.Name); err != nil || s != virt.StateRunning {
 		t.Errorf("state = %v, %v", s, err)
@@ -235,7 +224,7 @@ func checkRunningDomain(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
 	livetest.Must(t, h.SendKey(g.Name, []uint32{keyLeftShift}, 0), "send key")
 }
 
-func checkDHCPLease(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func checkDHCPLease(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	x, err := h.DomainXML(g.Name, true)
 	livetest.Must(t, err, "inactive XML")
@@ -247,7 +236,7 @@ func checkDHCPLease(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
 	}
 	mac := ifaces[0].MAC
 	var leases []virt.DHCPLease
-	eventually(t, time.Minute, "DHCP lease for "+mac, func() bool {
+	livetest.Eventually(t, time.Minute, "DHCP lease for "+mac, func() bool {
 		leases, err = h.DHCPLeases("default", mac)
 		livetest.Must(t, err, "DHCP leases")
 		return len(leases) > 0
@@ -257,13 +246,13 @@ func checkDHCPLease(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
 	}
 }
 
-func checkDeviceAttachAndDetach(t *testing.T, h virt.Hypervisor, g *livetest.Guest, data string) {
+func checkDeviceAttachAndDetach(t *testing.T, h *libvirt.Adapter, g *livetest.Guest, data string) {
 	t.Helper()
 	path, err := h.VolumePath(livetest.Pool, data)
 	livetest.Must(t, err, "volume path")
 	dev := fmt.Sprintf(`<disk type='file' device='disk'><driver name='qemu' type='raw'/><source file='%s'/><target dev='vdb' bus='virtio'/></disk>`, path)
 	livetest.Must(t, h.AttachDevice(g.Name, dev), "attach")
-	eventually(t, 30*time.Second, "vdb in the guest", func() bool {
+	livetest.Eventually(t, 30*time.Second, "vdb in the guest", func() bool {
 		_, err := g.SSH("test -b /dev/vdb")
 		return err == nil
 	})
@@ -271,7 +260,7 @@ func checkDeviceAttachAndDetach(t *testing.T, h virt.Hypervisor, g *livetest.Gue
 		t.Errorf("vdb starts %q", out)
 	}
 	livetest.Must(t, h.DetachDevice(g.Name, dev), "detach")
-	eventually(t, 30*time.Second, "vdb gone from the live XML", func() bool {
+	livetest.Eventually(t, 30*time.Second, "vdb gone from the live XML", func() bool {
 		x, err := h.DomainXML(g.Name, false)
 		livetest.Must(t, err, "live XML")
 		return !strings.Contains(x, "dev='vdb'") && !strings.Contains(x, `dev="vdb"`)
@@ -281,7 +270,7 @@ func checkDeviceAttachAndDetach(t *testing.T, h virt.Hypervisor, g *livetest.Gue
 // checkShutdownAndUndefine also proves what seal relies on: a description
 // set while the domain runs (detect-guest) stays through the poweroff and
 // reaches the definition of a snapshot taken after it.
-func checkShutdownAndUndefine(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func checkShutdownAndUndefine(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	line := domxml.SystemdLine(255)
 	x, err := h.DomainXML(g.Name, true)

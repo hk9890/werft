@@ -41,7 +41,7 @@ type Entry struct {
 	State       string  `json:"state"`
 	Used        *uint64 `json:"used_bytes"`
 	Size        *uint64 `json:"size_bytes"`
-	ResetPoints int     `json:"reset_points"`
+	ResetPoints int     `json:"reset_point_count"`
 	LUKS        bool    `json:"luks"`
 	Address     string  `json:"address"`
 	Lease       bool    `json:"lease"`
@@ -346,8 +346,8 @@ const (
 )
 
 // Stop sends an ACPI shutdown and waits up to ShutdownTimeout for the domain
-// to shut off; force destroys it instead. progress gets a line when the wait
-// starts.
+// to shut off; force destroys it instead. A transient domain is gone once it
+// shut down. progress gets a line when the wait starts.
 func Stop(h virt.Hypervisor, name string, force bool, sleep func(time.Duration), progress io.Writer) (Stopped, error) {
 	state, err := domainState(h, name)
 	if err != nil {
@@ -363,10 +363,14 @@ func Stop(h virt.Hypervisor, name string, force bool, sleep func(time.Duration),
 		return 0, err
 	}
 	_, _ = fmt.Fprintf(progress, "ACPI shutdown sent to %s, waiting up to %v\n", name, ShutdownTimeout)
+	var stateErr error
 	off := poll(ShutdownTimeout, sleep, func() bool {
-		s, err := h.DomainState(name)
-		return err == nil && s == virt.StateShutOff
+		state, stateErr = h.DomainState(name)
+		return stateErr != nil || state == virt.StateShutOff
 	})
+	if stateErr != nil && !failure.Is(stateErr, failure.NotFound) {
+		return 0, failure.Wrap(failure.KindOf(stateErr), stateErr, "could not read the state of %s while it shuts down", name)
+	}
 	if !off {
 		return 0, failure.New(failure.Timeout, "%s did not shut down within %v; werft stop --force %s kills it", name, ShutdownTimeout, name)
 	}

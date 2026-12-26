@@ -29,7 +29,7 @@ func TestPointerLive(t *testing.T) {
 	}
 	// QEMU gives the pointer to the tablet once the guest polls it, some time
 	// after the read began, and drops what comes before.
-	eventually(t, 20*time.Second, "pointer events in the guest", func() bool {
+	livetest.Eventually(t, 20*time.Second, "pointer events in the guest", func() bool {
 		livetest.Must(t, h.MovePointer(g.Name, 0x1234, virt.PointerMax), "move the pointer")
 		livetest.Must(t, h.PressButton(g.Name, virt.ButtonLeft, true), "press the button")
 		livetest.Must(t, h.PressButton(g.Name, virt.ButtonLeft, false), "release the button")

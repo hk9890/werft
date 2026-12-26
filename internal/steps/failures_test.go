@@ -14,8 +14,8 @@ import (
 	"github.com/hk9890/werft/internal/steps"
 )
 
-// The failure scenarios of vm_test.sh: what a failed step leaves behind,
-// and what never runs after it.
+// The failure scenarios: what a failed step leaves behind, and what never
+// runs after it.
 
 // noClone fails the test when the run made a clone.
 func (w *world) noClone() {

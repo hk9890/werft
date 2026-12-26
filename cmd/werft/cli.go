@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/virt"
 )
@@ -28,6 +30,11 @@ type cli struct {
 	// readSecret reads a line from the terminal without echo.
 	readSecret func() (string, error)
 	dial       func() (virt.Hypervisor, error)
+	// shell makes the shell that logs in to a guest with the settings of o.
+	shell func(o guest.OpenSSH) guest.Shell
+	// host makes what the steps of prepare and provision use on the host,
+	// for the login user; out gets the output of the host tools.
+	host func(user string, out io.Writer) pipeline.Host
 	// openViewer opens a detached viewer window on a domain.
 	openViewer func(domain string) error
 	// earlierViewer reports a viewer window left open on a domain;
@@ -90,7 +97,7 @@ func init() {
 		{name: "run", args: "<lease-id> <shell-command>", summary: "run one quoted command in a lease, in its desktop session when it has one", agent: true, run: (*cli).cmdRun},
 		{name: "screenshot", args: "<lease-id> [--region wxh+x+y]", summary: "save the screen of a lease as a PNG file and print its path", agent: true, run: (*cli).cmdScreenshot},
 		{name: "seal", args: "[--yes] [--recipe file] <build-vm> <label>", summary: "make a new stock image version from a reset point of a build VM; provision-base gives the plain tier, clean on <x>-full the full tier", run: (*cli).cmdSeal},
-		{name: "snapshot", args: "[--replace] <name> [label]", summary: "take a reset point of a shut-off VM (default label: clean-install); --replace retakes one", run: (*cli).cmdSnapshot},
+		{name: "snapshot", args: "[--replace] [--yes] <name> [label]", summary: "take a reset point of a shut-off VM (default label: clean-install); --replace retakes one and asks first", run: (*cli).cmdSnapshot},
 		{name: "snapshots", args: "<name>", summary: "list the reset points of a VM", run: (*cli).cmdSnapshots},
 		{name: "start", args: "[--view] <name>", summary: "start a VM headless, type the disk password of an encrypted one, and wait for its address; --view also opens virt-viewer", run: (*cli).cmdStart},
 		{name: "stop", args: "[--force] <name>", summary: "ACPI shutdown and wait; --force forces the VM off at once", run: (*cli).cmdStop},

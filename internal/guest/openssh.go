@@ -1,15 +1,21 @@
 package guest
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/hk9890/werft/internal/state"
 )
 
 // SSHProxy connects ssh to an AF_VSOCK address.
@@ -82,7 +88,11 @@ func (o OpenSSH) Args(addr Addr, cmd string) []string {
 
 // Command is the ssh command line a person runs to reach addr.
 func (o OpenSSH) Command(addr Addr) string {
-	return "ssh " + strings.Join(o.Args(addr, ""), " ")
+	words := []string{"ssh"}
+	for _, a := range o.Args(addr, "") {
+		words = append(words, Word(a))
+	}
+	return strings.Join(words, " ")
 }
 
 // WriteConfig writes the werft ssh_config to path: it offers the werft key
@@ -112,7 +122,7 @@ func WriteConfig(path, key string, userKeys ...string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return writeAtomic(path, b.String())
+	return state.WriteAtomic(path, []byte(b.String()))
 }
 
 // WriteHostConfig writes an ssh_config to path that reaches addr under the
@@ -137,25 +147,7 @@ func WriteHostConfig(path, alias string, addr Addr, key string) error {
 	b.WriteString("  StrictHostKeyChecking no\n")
 	b.WriteString("  UserKnownHostsFile /dev/null\n")
 	b.WriteString("  LogLevel ERROR\n")
-	return writeAtomic(path, b.String())
-}
-
-// writeAtomic replaces path as a whole: an ssh of another werft run that
-// reads it meanwhile gets the old file or the new one, never a part.
-func writeAtomic(path, content string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	if _, err := f.WriteString(content); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return state.WriteAtomic(path, []byte(b.String()))
 }
 
 // EnsureKey creates the ed25519 key pair at path unless it exists.
@@ -170,6 +162,63 @@ func EnsureKey(path string) error {
 		return fmt.Errorf("ssh-keygen: %s: %w", strings.TrimSpace(string(out)), err)
 	}
 	return nil
+}
+
+// PublicKey is the type and base64 of the public half of the key pair at path,
+// without the comment; empty when there is no pair. It fails when the public
+// half is missing or damaged, or belongs to another key. A private half with a
+// passphrase is not compared.
+func PublicKey(path string) (string, error) {
+	pub := path + ".pub"
+	repair := fmt.Sprintf("make it again with ssh-keygen -y -f %s > %s", Word(path), Word(pub))
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(pub); errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		repair = "its private half is gone too, so restore both from a backup, or delete this file"
+	}
+	data, err := os.ReadFile(pub)
+	if err != nil {
+		return "", fmt.Errorf("%w; %s", err, repair)
+	}
+	key, ok := keyOf(data)
+	if !ok {
+		return "", fmt.Errorf("%s holds no public key; %s", pub, repair)
+	}
+	if derived, err := exec.Command("ssh-keygen", "-y", "-P", "", "-f", path).Output(); err == nil {
+		if own, _ := keyOf(derived); own != key {
+			return "", fmt.Errorf("%s belongs to another key; %s", pub, repair)
+		}
+	}
+	return key, nil
+}
+
+// keyOf is the type and base64 of the public key line that text starts with.
+func keyOf(text []byte) (key string, ok bool) {
+	fields := strings.Fields(string(text))
+	if len(fields) < 2 || !holdsKey(fields[0], fields[1]) {
+		return "", false
+	}
+	return fields[0] + " " + fields[1], true
+}
+
+// holdsKey says whether text is a whole public key of type kind: the base64 of
+// strings with their length before them, the first of which is kind.
+func holdsKey(kind, text string) bool {
+	blob, err := base64.StdEncoding.DecodeString(text)
+	if err != nil || !bytes.HasPrefix(blob, append(binary.BigEndian.AppendUint32(nil, uint32(len(kind))), kind...)) {
+		return false
+	}
+	parts := 0
+	for len(blob) >= 4 {
+		n := uint64(binary.BigEndian.Uint32(blob)) + 4
+		if n > uint64(len(blob)) {
+			return false
+		}
+		blob = blob[n:]
+		parts++
+	}
+	return len(blob) == 0 && parts > 1
 }
 
 // configArg is path as one argument of an ssh_config line: in double quotes,

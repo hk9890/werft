@@ -239,3 +239,34 @@ func TestStopTimesOut(t *testing.T) {
 		t.Errorf("state = %v; a timeout must not force the domain off", st)
 	}
 }
+
+// TestStopOfATransientDomain: libvirt forgets a transient domain once it shut
+// down.
+func TestStopOfATransientDomain(t *testing.T) {
+	f := host(t)
+	must(t, f.StartDomain("ubuntu"))
+	must(t, f.UndefineDomain("ubuntu", virt.UndefineKeepNVRAM|virt.UndefineSnapshots))
+	got, err := lifecycle.Stop(f, "ubuntu", false, noSleep, &bytes.Buffer{})
+	if err != nil || got != lifecycle.ShutDown {
+		t.Errorf("Stop = %v, %v, want a shutdown", got, err)
+	}
+}
+
+// TestStopReportsALostConnection: a state that libvirt cannot give is no
+// timeout, and no reason for --force.
+func TestStopReportsALostConnection(t *testing.T) {
+	f := host(t)
+	must(t, f.StartDomain("ubuntu"))
+	f.IgnoreShutdown("ubuntu")
+	sleeps := 0
+	_, err := lifecycle.Stop(f, "ubuntu", false, func(time.Duration) {
+		sleeps++
+		f.FailOn("DomainState", failure.New(failure.Failed, "lost the connection to libvirt"))
+	}, &bytes.Buffer{})
+	if !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "lost the connection to libvirt") || strings.Contains(err.Error(), "--force") {
+		t.Errorf("Stop = %v, want the libvirt error alone", err)
+	}
+	if sleeps != 1 {
+		t.Errorf("Stop waited %d times after the state was lost", sleeps-1)
+	}
+}

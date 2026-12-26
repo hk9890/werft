@@ -75,8 +75,6 @@ type Hypervisor interface {
 	// CreateVolumeFrom creates a volume in pool from xml, filled with the
 	// content of volume from in pool fromPool, converted to the format xml names.
 	CreateVolumeFrom(pool, xml, fromPool, from string) (Volume, error)
-	UploadVolume(pool, name string, r io.Reader, length uint64) error
-	DownloadVolume(pool, name string, w io.Writer) error
 	DeleteVolume(pool, name string) error
 	VolumePath(pool, name string) (string, error)
 	VolumeInfo(pool, name string) (VolumeInfo, error)

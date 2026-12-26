@@ -3,6 +3,7 @@
 package virt_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -45,15 +46,10 @@ func leases(t *testing.T, h virt.Hypervisor, name string) []virt.DHCPLease {
 // waitLease waits until the domain holds a lease that is new against before.
 func waitLease(t *testing.T, h virt.Hypervisor, name string, before []virt.DHCPLease) []virt.DHCPLease {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		fresh := virt.NewLeases(before, leases(t, h, name))
-		if len(fresh) > 0 {
-			return fresh
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no lease newer than %+v within 2m", before)
-		}
-		time.Sleep(2 * time.Second)
-	}
+	var fresh []virt.DHCPLease
+	livetest.Eventually(t, 2*time.Minute, fmt.Sprintf("a lease newer than %+v", before), func() bool {
+		fresh = virt.NewLeases(before, leases(t, h, name))
+		return len(fresh) > 0
+	})
+	return fresh
 }

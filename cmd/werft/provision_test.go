@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hk9890/werft/internal/state"
 	"github.com/hk9890/werft/internal/virt"
@@ -46,9 +47,7 @@ func TestProvisionLogEndsWithTheFailure(t *testing.T) {
 
 func TestPrepareRecipe(t *testing.T) {
 	rh := newRPHost(t)
-	saved := guestEnsureKey
-	guestEnsureKey = func(string) error { return nil }
-	t.Cleanup(func() { guestEnsureKey = saved })
+	stubKeys(t)
 
 	r := rh.run("", false, "prepare", "vm")
 	if r.code != 10 || !strings.Contains(r.stderr, "No recipe for vm, so no keyring item or pass entry for the guest password") {
@@ -118,6 +117,8 @@ func (bh *batchHost) run(args ...string) result {
 			}
 			return bh.fake, nil
 		},
+		shell:   openSSH,
+		host:    hostSystem,
 		secrets: bh,
 		readSecret: func() (string, error) {
 			bh.asked++
@@ -279,6 +280,21 @@ func TestProvisionBatchReadsTheGuestPasswordOncePerVM(t *testing.T) {
 	bh.start(t, "vm1", "vm2")
 	if r := bh.run("provision", "--recipe", recipe, "vm1", "vm2"); r.code != 4 || bh.lookups != 2 {
 		t.Errorf("provision = %+v, keyring read %d times, want once per VM: each VM has its own guest password, and the runs read none again", r, bh.lookups)
+	}
+}
+
+func TestProvisionLogNameIsInUTC(t *testing.T) {
+	local := time.Local
+	time.Local = time.FixedZone("far", 14*3600)
+	t.Cleanup(func() { time.Local = local })
+	bh := newBatchHost(t)
+	var got map[string]string
+	if r := bh.run("--json", "provision", "--recipe", writeTestRecipe(t, ""), "vm1"); r.code != 0 || json.Unmarshal([]byte(r.stdout), &got) != nil {
+		t.Fatalf("provision = %+v", r)
+	}
+	at, err := time.Parse("provision-vm1-20060102-150405.log", filepath.Base(got["log"]))
+	if err != nil || time.Since(at).Abs() > time.Minute {
+		t.Errorf("log %s, %v, want the UTC time in its name", got["log"], err)
 	}
 }
 

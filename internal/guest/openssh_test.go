@@ -175,3 +175,82 @@ func TestWriteHostConfigKeepsAKeyPathWhole(t *testing.T) {
 		t.Errorf("ssh -G lacks the identityfile %s:\n%s", key, out)
 	}
 }
+
+// TestCommandCanBePasted: a state directory with a space stays one word.
+func TestCommandCanBePasted(t *testing.T) {
+	addr := guest.Addr{User: "tester", Host: "vsock/7"}
+	for config, want := range map[string]string{
+		"/state/ssh_config":    "ssh -F /state/ssh_config tester@vsock/7",
+		"/my state/ssh_config": "ssh -F '/my state/ssh_config' tester@vsock/7",
+	} {
+		if got := (guest.OpenSSH{Config: config}).Command(addr); got != want {
+			t.Errorf("Command = %s, want %s", got, want)
+		}
+	}
+}
+
+func otherKey(t *testing.T) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "other")
+	if err := guest.EnsureKey(path); err != nil {
+		t.Fatal(err)
+	}
+	line, err := os.ReadFile(path + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(line)
+}
+
+func TestPublicKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "id_ed25519")
+	if got, err := guest.PublicKey(path); err != nil || got != "" {
+		t.Errorf("PublicKey without a pair = %q, %v, want none", got, err)
+	}
+	if err := guest.EnsureKey(path); err != nil {
+		t.Fatal(err)
+	}
+	line, err := os.ReadFile(path + ".pub")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := strings.TrimSuffix(strings.TrimSpace(string(line)), " werft")
+	if got, err := guest.PublicKey(path); err != nil || got != want {
+		t.Errorf("PublicKey = %q, %v, want %q", got, err, want)
+	}
+
+	repair := "make it again with ssh-keygen -y -f " + path
+	for name, pub := range map[string]string{
+		"empty": "", "cut to a prefix": "ssh-ed25519 AAAA", "cut": want[:len(want)-8], "of another type": strings.Replace(want, "ssh-ed25519", "ssh-rsa", 1),
+		"below a comment": "# werft key\n" + string(line), "of another key": otherKey(t),
+	} {
+		if err := os.WriteFile(path+".pub", []byte(pub), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := guest.PublicKey(path); err == nil || !strings.Contains(err.Error(), repair) {
+			t.Errorf("PublicKey of a file that is %s = %q, %v, want the repair", name, got, err)
+		}
+	}
+
+	if err := os.WriteFile(path+".pub", nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := guest.PublicKey(path); err == nil || strings.Contains(err.Error(), repair) || !strings.Contains(err.Error(), "backup") {
+		t.Errorf("PublicKey of a damaged lone public half = %q, %v, want a repair without the private half", got, err)
+	}
+
+	for _, name := range []string{path, path + ".pub"} {
+		if err := os.RemoveAll(name); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := guest.PublicKey(path); err == nil {
+		t.Errorf("PublicKey of links that lead nowhere = %q, want an error", got)
+	}
+}

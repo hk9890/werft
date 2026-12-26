@@ -41,7 +41,7 @@ func (rh *rpHost) run(stdin string, tty bool, args ...string) result {
 	var out, errOut bytes.Buffer
 	c := &cli{
 		stdin: strings.NewReader(stdin), stdout: &out, stderr: &errOut, tty: tty,
-		dial: func() (virt.Hypervisor, error) { return rh.fake, nil },
+		dial: func() (virt.Hypervisor, error) { return rh.fake, nil }, shell: openSSH, host: hostSystem,
 	}
 	code := c.run(args)
 	return result{code: code, stdout: out.String(), stderr: errOut.String()}
@@ -76,12 +76,21 @@ func TestSnapshot(t *testing.T) {
 	if r.code != 4 || !strings.Contains(r.stderr, "already has a reset point 'clean-install'") || !strings.Contains(r.stderr, "--replace") {
 		t.Errorf("second snapshot = %+v", r)
 	}
-	r = rh.run("", false, "--json", "snapshot", "--replace", "vm")
+	for _, tty := range []bool{false, true} {
+		r = rh.run("n\n", tty, "snapshot", "--replace", "vm")
+		if r.code != 5 || !strings.Contains(r.stderr, "Replace the reset point 'clean-install' of vm?") {
+			t.Errorf("snapshot --replace without a yes, terminal %v = %+v", tty, r)
+		}
+	}
+	if slices.ContainsFunc(rh.fake.Calls(), func(c string) bool { return strings.HasPrefix(c, "DeleteSnapshot ") }) {
+		t.Error("snapshot --replace deleted the reset point without a yes")
+	}
+	r = rh.run("", false, "--json", "snapshot", "--replace", "-y", "vm")
 	var doc map[string]any
 	if err := json.Unmarshal([]byte(r.stdout), &doc); err != nil || r.code != 0 || doc["replaced"] != true || doc["reset_point"] != "clean-install" {
 		t.Errorf("snapshot --replace = %+v", r)
 	}
-	if r := rh.run("", false, "snapshot", "vm", "base"); r.code != 0 {
+	if r := rh.run("", false, "snapshot", "--replace", "vm", "base"); r.code != 0 {
 		t.Errorf("snapshot with a label = %+v", r)
 	}
 	if got := rh.snapshots(); !slices.Equal(got, []string{"clean-install", "base"}) {

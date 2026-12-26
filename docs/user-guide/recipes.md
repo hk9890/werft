@@ -5,7 +5,8 @@ names. [examples/recipe.toml](../../examples/recipe.toml) is a small complete on
 
 Paths are relative to the recipe, and `~/` is your home directory. Pass a recipe with `--recipe`, or
 name it in [`config.toml`](configuration.md#configtoml). Before any step runs, werft checks the keys,
-the files and the order rules that [Steps](#steps) marks as checked.
+the files and the order rules that [Steps](#steps) marks as checked. `upload` and `checks` copy regular
+files only: werft refuses a symlink, and a `checks` directory without its script.
 
 ```toml
 [guest_password]              # keyring item, else pass entry, else the prompt at the terminal
@@ -63,7 +64,7 @@ werft uses the first line of the item or entry.
 | `checks` | `dir` (required), `command` (default `run.sh`) | Copies a host directory into the guest and runs its script with `bash`. A script that fails gives `checks_failed` |
 | `reboot` | | Powers off from inside the guest, boots it again and waits for SSH |
 | `poweroff` | | Powers off from inside the guest |
-| `clone` | | Replaces `<name>-full` with a copy of the shut-off VM; the steps after it act on the copy |
+| `clone` | | Replaces `<name>-full` with a copy of the shut-off VM; the steps after it act on the copy. Fails with `unsupported`, before any step runs, when the VM has a network disk |
 | `generalize` | | Gives the clone its own machine-id, SSH host keys and hostname, and powers it off |
 | `snapshot` | `label` (required) | Takes a reset point |
 | `undo` | `step` (required) | Runs the cleanup of an earlier step now |

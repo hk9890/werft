@@ -10,7 +10,7 @@ package comment and the doc comments of each package say how its mechanics work 
 cmd/werft/                 entry point and command handlers
 internal/virt/             hypervisor port
 internal/virt/libvirt/     go-libvirt adapter of the port
-internal/virttest/         fake hypervisor for unit tests
+internal/virttest/         fake hypervisor and shared doubles for unit tests
 internal/domxml/           read, build and edit domain XML (libvirtxml)
 internal/lifecycle/        list, start, stop
 internal/resetpoint/       snapshot, snapshots, reset, migrate, raw-NVRAM guard
@@ -31,7 +31,7 @@ internal/failure/          error kinds
 internal/ansi/             strip terminal escapes for the provision log
 internal/build/            version stamp (ldflags)
 internal/livetest/         helpers for live tests (build tag live)
-internal/repocheck/        tests of rules over the whole tree: docs, generic values, host commands
+internal/repocheck/        tests of rules over the whole tree: docs, generic values, host commands, adapters
 scripts/release-notes      prints a CHANGELOG.md section as the release text
 scripts/third-party-licenses  prints THIRD_PARTY_LICENSES
 examples/recipe.toml       an example provision recipe

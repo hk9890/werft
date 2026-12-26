@@ -1,7 +1,7 @@
 # shellcheck shell=sh
 # Seals the copy of a build VM into a stock image, as root. $1 is the image's
 # own user, $2 the werft key prepare installed for it, as "<type> <base64>",
-# or empty. It removes the identity of the build VM, so each lease gets its
+# or empty. It removes every werft key of that user, and the identity of the build VM, so each lease gets its
 # own: the machine-id, the hostname and the SSH host keys. An empty
 # machine-id makes systemd take a new one at the next boot. A regular D-Bus
 # machine-id file would win over the machine-id credential of a lease, so it
@@ -26,8 +26,10 @@ fi
 rm -f /etc/hostname /etc/ssh/ssh_host_*
 
 keys=$home/.ssh/authorized_keys
-if [ -n "$2" ] && [ -f "$keys" ]; then
-	grep -vF "$2" "$keys" >"$keys.werft" || true
+if [ -f "$keys" ]; then
+	# Every key that werft makes has the comment werft, also one of another
+	# state directory. $2 finds the key when its comment is gone.
+	awk -v key="$2" '!(NF == 3 && $3 == "werft") && !(key != "" && index($0, key))' "$keys" >"$keys.werft"
 	cat "$keys.werft" >"$keys"
 	rm -f "$keys.werft"
 fi

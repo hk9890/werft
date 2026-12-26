@@ -233,7 +233,7 @@ func (c *cli) provision(r *pipeline.Run, rec *recipe.Recipe) (provisioned, error
 	if err := os.MkdirAll(dir.Logs(), 0o700); err != nil {
 		return p, failure.Wrap(failure.Failed, err, "create %s", dir.Logs())
 	}
-	p.Log = filepath.Join(dir.Logs(), fmt.Sprintf("provision-%s-%s.log", r.BuildVM, time.Now().Format("20060102-150405")))
+	p.Log = filepath.Join(dir.Logs(), fmt.Sprintf("provision-%s-%s.log", r.BuildVM, time.Now().UTC().Format("20060102-150405")))
 	log, err := os.OpenFile(p.Log, os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return p, failure.Wrap(failure.Failed, err, "open %s", p.Log)

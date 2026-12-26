@@ -15,6 +15,7 @@ import (
 
 	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/image"
 	"github.com/hk9890/werft/internal/lease"
 	"github.com/hk9890/werft/internal/recipe"
@@ -58,6 +59,11 @@ func (c *cli) cmdSeal(args []string) error {
 	if err := image.Writable(dir.Images()); err != nil {
 		return err
 	}
+	// Seal removes this key from the image, which would else keep it.
+	werftKey, err := guest.PublicKey(dir.SSHKey())
+	if err != nil {
+		return failure.Wrap(failure.Failed, err, "seal cannot tell which werft key to remove from the image")
+	}
 	var spec secret.Spec
 	if s.LUKS {
 		if spec, err = diskPasswordSpec(cfg, *recipePath, s.Image, s.BuildVM); err != nil {
@@ -67,7 +73,7 @@ func (c *cli) cmdSeal(args []string) error {
 	if err := c.confirm(yes, fmt.Sprintf("Seal resets %s to '%s'. Everything written since is lost. Seal it?", name, label)); err != nil {
 		return err
 	}
-	shell, key, cleanup, err := rootShell()
+	shell, key, cleanup, err := c.rootShell()
 	if err != nil {
 		return err
 	}
@@ -81,7 +87,7 @@ func (c *cli) cmdSeal(args []string) error {
 	rec, err := s.Run(image.Env{
 		Ctx: ctx, H: h, Shell: shell, Key: key,
 		Pool: cfg.Pool, PoolPath: cfg.PoolPath(), Catalog: dir.Images(),
-		User: u.Username, WerftKey: publicKey(dir.SSHKey() + ".pub"), Families: cfg.Families,
+		User: u.Username, WerftKey: werftKey, Families: cfg.Families,
 		Global:       globalLock(dir),
 		DiskPassword: spec, Secrets: c.secretStore(), Terminal: prompter{c},
 		Now: time.Now, Out: c.stderr,
@@ -114,20 +120,6 @@ func diskPasswordSpec(cfg config.Config, path, imageName, vm string) (secret.Spe
 		spec.Prompt = "Disk password of " + vm
 	}
 	return spec, nil
-}
-
-// publicKey is the type and base64 of the public key at path, without the
-// comment; empty when there is no key.
-func publicKey(path string) string {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return ""
-	}
-	fields := strings.Fields(string(data))
-	if len(fields) < 2 {
-		return ""
-	}
-	return fields[0] + " " + fields[1]
 }
 
 func (c *cli) cmdImages(args []string) error {

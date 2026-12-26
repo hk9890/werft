@@ -208,7 +208,10 @@ func TestMigrateRefusesBeforeAnyChange(t *testing.T) {
 		{"no loader path", "auto", func(rh *rawHost) {
 			rh.redefine("auto", "<loader readonly='yes' secure='yes' type='pflash'>/usr/share/OVMF/OVMF_CODE_4M.ms.fd</loader>", "")
 		}, failure.Unsupported},
-		{"NVRAM in no pool", "vm", func(rh *rawHost) { rh.must(rh.f.DeleteVolume("nvram", "vm_VARS.fd")) }, failure.Unsupported},
+		{"NVRAM in no pool", "vm", func(rh *rawHost) { rh.must(rh.f.DeleteVolume("nvram", "vm_VARS.fd")) }, failure.NotFound},
+		{"lost connection", "vm", func(rh *rawHost) {
+			rh.f.FailOn("VolumeByPath", failure.New(failure.Failed, "lost the connection to libvirt"))
+		}, failure.Failed},
 		{"qcow2 NVRAM", "native", func(rh *rawHost) {
 			rh.redefine("native", "format='raw'>", "format='qcow2'>")
 		}, failure.Conflict},

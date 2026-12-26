@@ -2,6 +2,7 @@ package lease_test
 
 import (
 	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -21,14 +22,14 @@ func TestReleaseKeepsTheDomainWhenTheOverlayStays(t *testing.T) {
 	l, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
 	must(t, err)
 	f.FailOn("DeleteVolume", failure.New(failure.Failed, "injected"))
-	if _, err := lease.Release(f, e.Dir, "werft-", l.ID); err == nil {
+	if _, err := lease.Release(e, l.ID); err == nil {
 		t.Fatal("Release with a failing overlay delete succeeded")
 	}
 	if _, err := f.Domain(l.Domain); err != nil {
 		t.Errorf("Release undefined %s although its overlay stays: %v", l.Domain, err)
 	}
 	f.FailOn("DeleteVolume", nil)
-	if name, err := lease.Release(f, e.Dir, "werft-", l.ID); err != nil || name != l.Domain {
+	if name, err := lease.Release(e, l.ID); err != nil || name != l.Domain {
 		t.Fatalf("second Release = %q, %v", name, err)
 	}
 	if volumes, _ := f.Volumes("werft"); slices.Contains(volumes, l.Domain+".qcow2") {
@@ -56,12 +57,20 @@ func TestStartNamesALeftOverlay(t *testing.T) {
 	}
 }
 
+// noCID is the fake whose running domains have no vsock CID.
+type noCID struct{ *virttest.Fake }
+
+func (h noCID) DomainXML(name string, inactive bool) (string, error) {
+	text, err := h.Fake.DomainXML(name, inactive)
+	return regexp.MustCompile(`(?s)<vsock.*</vsock>`).ReplaceAllString(text, ""), err
+}
+
 // TestStartWithoutVsockCID: a guest with systemd 256 or later is reached
 // over vsock only, so a running lease without a CID fails and is released.
 func TestStartWithoutVsockCID(t *testing.T) {
 	f := world(t)
-	f.FailOn("DomainXML", failure.New(failure.Failed, "injected"))
 	e := env(t, f, &shell{up: true})
+	e.H = noCID{f}
 	if _, err := lease.Start(e, record(), lease.Options{Owner: "agent"}); !failure.Is(err, failure.Failed) || !strings.Contains(err.Error(), "no vsock CID") {
 		t.Fatalf("Start = %v, want failed for the missing vsock CID", err)
 	}
@@ -106,7 +115,7 @@ func TestReleaseStopsWhenTheDestroyFails(t *testing.T) {
 	l, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
 	must(t, err)
 	f.FailOn("DestroyDomain", failure.New(failure.Timeout, "cannot acquire state change lock"))
-	if _, err := lease.Release(f, e.Dir, "werft-", l.ID); err == nil {
+	if _, err := lease.Release(e, l.ID); err == nil {
 		t.Fatal("Release with a failing destroy succeeded")
 	}
 	if _, err := f.Domain(l.Domain); err != nil {
@@ -119,7 +128,7 @@ func TestReleaseStopsWhenTheDestroyFails(t *testing.T) {
 		t.Errorf("Release removed the lease directory: %v", err)
 	}
 	f.FailOn("DestroyDomain", nil)
-	if name, err := lease.Release(f, e.Dir, "werft-", l.ID); err != nil || name != l.Domain {
+	if name, err := lease.Release(e, l.ID); err != nil || name != l.Domain {
 		t.Fatalf("second Release = %q, %v", name, err)
 	}
 }

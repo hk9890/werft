@@ -178,10 +178,28 @@ func Resolve(catalog, img, tier, stock string) (image.Record, error) {
 	return image.Record{}, failure.New(failure.NotFound, "no stock image %s of tier %s; werft images lists them", img, tier)
 }
 
+// CheckLifetime refuses a lifetime that a new lease cannot have. The minimum
+// protects a lease that still boots from the reap pass of another werft run.
+func CheckLifetime(lifetime time.Duration, desktop bool) error {
+	if lifetime < MinLifetime || lifetime > MaxLifetime {
+		return failure.New(failure.Usage, "--for is a duration from 15m to 24h, such as 2h, not %v", lifetime)
+	}
+	if desktop && lifetime < MinDesktopLifetime {
+		return failure.New(failure.Usage, "--for is at least 30m with --desktop, not %v", lifetime)
+	}
+	return nil
+}
+
 // Start leases a VM from the stock version rec with the options o, and
 // returns when it accepts an SSH login with the lease key. A failed start
 // releases what it made.
 func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
+	if o.Lifetime == 0 {
+		o.Lifetime = Lifetime
+	}
+	if err := CheckLifetime(o.Lifetime, o.Desktop); err != nil {
+		return Lease{}, err
+	}
 	if rec.Domain == "" {
 		return Lease{}, failure.New(failure.Unsupported, "%s has no domain definition for leases; seal %s again", rec.Name, rec.Source)
 	}
@@ -194,9 +212,6 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	}
 	if err := domxml.Resize(tmpl, o.Memory, o.CPUs); err != nil {
 		return Lease{}, failure.Wrap(failure.Unsupported, err, "set the memory or the vCPUs of a lease of %s", rec.Name)
-	}
-	if o.Lifetime == 0 {
-		o.Lifetime = Lifetime
 	}
 	if o.Desktop && e.Families[rec.Family].Session == "" {
 		return Lease{}, failure.New(failure.Unsupported, "%s is a %q guest, and config.toml names no desktop session for it; --desktop needs one", rec.Name, rec.Family)
@@ -451,16 +466,10 @@ func reserve(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) (Lease
 }
 
 // sshCommand is the shell command that logs in to the lease id with the
-// ssh_config at config. A path with a character the shell reads gets
-// single quotes.
+// ssh_config at config.
 func sshCommand(config, id string) string {
-	if !shellSafe.MatchString(config) {
-		config = "'" + strings.ReplaceAll(config, "'", `'\''`) + "'"
-	}
-	return "ssh -F " + config + " " + id
+	return "ssh -F " + guest.Word(config) + " " + id
 }
-
-var shellSafe = regexp.MustCompile(`^[A-Za-z0-9_./@%+=:,-]+$`)
 
 // stillThere fails with not_found when the images.toml at catalog has no
 // record name any more. The caller holds the global lock, so werft images
@@ -515,11 +524,7 @@ func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 // second one during boot.
 func address(e Env, r *pipeline.Run, domain string, systemd int, before []virt.DHCPLease) (string, error) {
 	if systemd >= guest.VsockSystemd {
-		cid, _ := virt.DomainAddresses(e.H, domain)
-		if cid == "" {
-			return "", failure.New(failure.Failed, "the running %s has no vsock CID", domain)
-		}
-		return cid, nil
+		return virt.VsockAddress(e.H, domain)
 	}
 	e.printf("Waiting up to %v for a DHCP lease of %s", BootTimeout, domain)
 	var ip string
@@ -650,21 +655,21 @@ func newMachineID() string {
 // Each step accepts "already gone", so a second release, or one after a
 // half-done release, succeeds. It returns the domain it released, empty
 // when there was none.
-func Release(h virt.Hypervisor, dir state.Dir, prefix, id string) (string, error) {
+func Release(e Env, id string) (string, error) {
 	if !idPattern.MatchString(id) {
 		return "", failure.New(failure.Usage, "%q is no lease id: werft lease prints one, 6 letters and digits", id)
 	}
-	name, err := find(h, prefix, id)
+	name, err := find(e, id)
 	if err != nil {
 		return "", err
 	}
 	var pool, overlay string
 	if name != "" {
-		if pool, overlay, err = overlayOf(h, name); err != nil {
+		if pool, overlay, err = overlayOf(e.H, name); err != nil {
 			return "", err
 		}
 	}
-	if err := remove(h, name, pool, overlay, dir.Lease(id)); err != nil {
+	if err := remove(e.H, name, pool, overlay, e.Dir.Lease(id)); err != nil {
 		return name, failure.Wrap(failure.Failed, err, "release %s", id)
 	}
 	return name, nil
@@ -704,16 +709,16 @@ func ReleaseOwner(e Env, owner string) ([]Released, error) {
 }
 
 // find is the lease domain of id, empty when there is none.
-func find(h virt.Hypervisor, prefix, id string) (string, error) {
-	domains, err := h.Domains()
+func find(e Env, id string) (string, error) {
+	domains, err := e.H.Domains()
 	if err != nil {
 		return "", err
 	}
 	for _, d := range domains {
-		if !strings.HasPrefix(d.Name, prefix) || !strings.HasSuffix(d.Name, "-"+id) {
+		if !strings.HasPrefix(d.Name, e.Prefix) || !strings.HasSuffix(d.Name, "-"+id) {
 			continue
 		}
-		_, err := h.DomainMetadata(d.Name, Namespace)
+		_, err := e.H.DomainMetadata(d.Name, Namespace)
 		if failure.Is(err, failure.NotFound) {
 			continue
 		}

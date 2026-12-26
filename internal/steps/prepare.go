@@ -89,9 +89,15 @@ func (p *PrepareBoot) Run(r *pipeline.Run) error {
 // it knows one of them: "Permission denied" comes from sshd itself. So at
 // most one failed login comes before ssh-copy-id, which keeps sshd's
 // PerSourcePenalties away.
-type PrepareSSH struct{ window *window }
+type PrepareSSH struct {
+	window *window
+	keys   publicKeys
+}
 
-func (PrepareSSH) Check(*pipeline.Run) error { return nil }
+func (p *PrepareSSH) Check(r *pipeline.Run) (err error) {
+	p.keys, err = readPublicKeys(r)
+	return err
+}
 
 func (p *PrepareSSH) Run(r *pipeline.Run) error {
 	accepted := false
@@ -122,7 +128,7 @@ func (p *PrepareSSH) Run(r *pipeline.Run) error {
 			return failure.Wrap(failure.Failed, err, "could not copy the SSH key into %s; ssh-copy-id says why, above; the user in the VM must be %s", r.Domain, r.User)
 		}
 	}
-	if err := installKeys(r); err != nil {
+	if err := installKeys(r, p.keys); err != nil {
 		return err
 	}
 	if ok, _ := sshReply(r, r.KeyShell, r.Addr.Host); !ok {
@@ -136,27 +142,34 @@ func (p *PrepareSSH) Run(r *pipeline.Run) error {
 // it yet, on a line of its own, so a second run adds nothing.
 const appendKeys = `umask 077 && mkdir -p ~/.ssh && f=~/.ssh/authorized_keys && touch "$f" && while IFS= read -r k; do grep -qxF -- "$k" "$f" || { if [ -s "$f" ] && [ -n "$(tail -c 1 "$f")" ]; then echo; fi; printf '%s\n' "$k"; } >>"$f"; done`
 
-// installKeys puts the werft key and the user's own public key, when there
-// is one, into authorized_keys. The user's key keeps ssh <name> working, and
-// the clone inherits both.
-func installKeys(r *pipeline.Run) error {
+// publicKeys are the lines for authorized_keys, and which keys they are.
+type publicKeys struct{ lines, which string }
+
+// readPublicKeys reads the werft key and the user's own public key, when
+// there is one. The user's key keeps ssh <name> working, and the clone
+// inherits both.
+func readPublicKeys(r *pipeline.Run) (publicKeys, error) {
 	werftKey, err := os.ReadFile(r.SSHKey + ".pub")
 	if err != nil {
-		return failure.Wrap(failure.Failed, err, "read the werft key")
+		return publicKeys{}, failure.Wrap(failure.Failed, err, "read the werft key")
 	}
-	keys, which := strings.TrimSpace(string(werftKey))+"\n", "the werft key"
+	keys := publicKeys{lines: strings.TrimSpace(string(werftKey)) + "\n", which: "the werft key"}
 	if r.UserKey != "" {
 		userKey, err := os.ReadFile(r.UserKey + ".pub")
 		switch {
 		case err == nil:
-			keys += strings.TrimSpace(string(userKey)) + "\n"
-			which += " and your own key"
+			keys.lines += strings.TrimSpace(string(userKey)) + "\n"
+			keys.which += " and your own key"
 		case !errors.Is(err, fs.ErrNotExist):
-			return failure.Wrap(failure.Failed, err, "read your SSH key")
+			return publicKeys{}, failure.Wrap(failure.Failed, err, "read your SSH key")
 		}
 	}
-	r.Printf("Making sure ~/.ssh/authorized_keys in %s holds %s", r.Domain, which)
-	if err := r.Exec(appendKeys, strings.NewReader(keys)); err != nil {
+	return keys, nil
+}
+
+func installKeys(r *pipeline.Run, keys publicKeys) error {
+	r.Printf("Making sure ~/.ssh/authorized_keys in %s holds %s", r.Domain, keys.which)
+	if err := r.Exec(appendKeys, strings.NewReader(keys.lines)); err != nil {
 		return failure.Wrap(failure.Failed, err, "could not add the keys to ~/.ssh/authorized_keys in %s", r.Domain)
 	}
 	return nil

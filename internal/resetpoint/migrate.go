@@ -28,12 +28,8 @@ func PlanMigration(h virt.Hypervisor, domain string) (*Migration, error) {
 	if err := requireShutOff(h, domain, "a migration"); err != nil {
 		return nil, err
 	}
-	v, err := h.LibVersion()
-	if err != nil {
+	if err := checkLibvirt(h); err != nil {
 		return nil, err
-	}
-	if !v.AtLeast(MinLibvirt) {
-		return nil, failure.New(failure.Unsupported, "libvirt %s cannot snapshot the NVRAM; native reset points need %s or later", v, MinLibvirt)
 	}
 	text, err := h.DomainXML(domain, true)
 	if err != nil {
@@ -47,8 +43,11 @@ func PlanMigration(h virt.Hypervisor, domain string) (*Migration, error) {
 	if !domxml.UEFI(d) || !ok || nv.Path == "" {
 		return nil, failure.New(failure.Unsupported, "%s has no UEFI NVRAM; there is nothing to migrate", domain)
 	}
-	if err := checkDisks(d, domain); err != nil {
+	if err := checkFormats(d, domain); err != nil {
 		return nil, err
+	}
+	if len(domxml.WritableDisks(d)) == 0 {
+		return nil, failure.New(failure.Unsupported, "%s has no writable disk", domain)
 	}
 	if nv.Format == "qcow2" {
 		return nil, failure.New(failure.Conflict, "%s keeps its UEFI variables in qcow2; nothing to migrate", domain)
@@ -58,28 +57,9 @@ func PlanMigration(h virt.Hypervisor, domain string) (*Migration, error) {
 	}
 	m := &Migration{Domain: domain, def: d, nvramPath: nv.Path}
 	if m.nvramPool, m.rawNVRAM, err = virt.FindNVRAM(h, nv.Path); err != nil {
-		return nil, failure.Wrap(failure.Unsupported, err, "the NVRAM %s of %s is in no storage pool, and werft changes files only through one", nv.Path, domain)
+		return nil, failure.Wrap(failure.KindOf(err), err, "the NVRAM %s of %s is in no storage pool, and werft changes files only through one", nv.Path, domain)
 	}
 	return m, nil
-}
-
-// checkDisks refuses a domain without a writable qcow2 disk to hold a reset
-// point.
-func checkDisks(d *libvirtxml.Domain, domain string) error {
-	writable := 0
-	for _, disk := range domxml.Disks(d) {
-		if disk.Device != "disk" || disk.Shared {
-			continue
-		}
-		if disk.Format != "qcow2" {
-			return failure.New(failure.Unsupported, "disk %s of %s is %s, not qcow2, and cannot hold a reset point", disk.Target, domain, disk.Format)
-		}
-		writable++
-	}
-	if writable == 0 {
-		return failure.New(failure.Unsupported, "%s has no writable disk", domain)
-	}
-	return nil
 }
 
 // QCOW2NVRAM is the volume of the new NVRAM, next to the raw one.

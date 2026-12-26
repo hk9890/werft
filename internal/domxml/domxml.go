@@ -60,6 +60,16 @@ func Disks(d *libvirtxml.Domain) []Disk {
 	return out
 }
 
+// WritableDisks are the disks of d that are its own state: a read-only or
+// shareable disk, such as an installer ISO, and a CD drive are not.
+func WritableDisks(d *libvirtxml.Domain) []Disk {
+	return slices.DeleteFunc(Disks(d), func(disk Disk) bool { return disk.Device != "disk" || disk.Shared })
+}
+
+// Local says whether the domain names a file, a block device or a pool volume
+// for the disk. A network disk has none.
+func (d Disk) Local() bool { return d.Source != "" || d.Volume != "" }
+
 // HasTablet says whether d has a tablet, the input device that puts the
 // pointer at a place and not only moves it.
 func HasTablet(d *libvirtxml.Domain) bool {

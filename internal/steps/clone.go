@@ -19,13 +19,25 @@ import (
 // it. The copy gets its own disk volumes in the pools of the originals, and
 // the build VM's virt-manager viewer settings: virt-manager keeps them per
 // domain UUID, and the clone's UUID is new.
-type Clone struct{}
+type Clone struct {
+	// Bases are the labels of the reset steps that can be the last one before
+	// the clone: a reset with a family can be skipped. An empty label stands for
+	// no reset. A reset replaces the definition of the build VM, so Check reads
+	// the one of each reset point.
+	Bases []string
+}
 
 func target(r *pipeline.Run) string { return r.BuildVM + resetpoint.FullSuffix }
 
-func (Clone) Check(r *pipeline.Run) error {
-	if _, err := sources(r.H, r.BuildVM); err != nil {
-		return err
+func (c Clone) Check(r *pipeline.Run) error {
+	for _, base := range c.Bases {
+		d, err := definition(r, base)
+		if err != nil {
+			return err
+		}
+		if _, err := sources(r.H, d); err != nil {
+			return err
+		}
 	}
 	t := target(r)
 	exists, err := requireShutOff(r.H, t)
@@ -34,6 +46,23 @@ func (Clone) Check(r *pipeline.Run) error {
 	}
 	r.Ask(t + " exists and will be replaced. Everything in it is lost.")
 	return nil
+}
+
+// definition is the definition of the build VM at the reset point base, or the
+// current one when base is empty.
+func definition(r *pipeline.Run, base string) (*libvirtxml.Domain, error) {
+	if base != "" {
+		return resetpoint.Definition(r.H, r.BuildVM, base)
+	}
+	return inactive(r.H, r.BuildVM)
+}
+
+func inactive(h virt.Hypervisor, name string) (*libvirtxml.Domain, error) {
+	text, err := h.DomainXML(name, true)
+	if err != nil {
+		return nil, err
+	}
+	return domxml.Parse(text)
 }
 
 // requireShutOff fails with failure.Conflict unless the domain name is shut
@@ -68,7 +97,11 @@ func (Clone) Run(r *pipeline.Run) error {
 	if err != nil {
 		return err
 	}
-	src, err := sources(r.H, r.Domain)
+	d, err := inactive(r.H, r.Domain)
+	if err != nil {
+		return err
+	}
+	src, err := sources(r.H, d)
 	if err != nil {
 		return err
 	}
@@ -123,28 +156,23 @@ type cloneSource struct {
 	nvramFormat string
 }
 
-// sources reads the domain and finds the volume of each writable disk and of
-// the NVRAM, and changes nothing. A disk or NVRAM outside every storage pool
-// fails. An NVRAM in virt.NVRAMDir that no pool lists yet has no pool:
+// sources finds the volume of each writable disk of d and of its NVRAM, and
+// changes nothing. A network disk, and a disk or NVRAM outside every storage
+// pool, fail. An NVRAM in virt.NVRAMDir that no pool lists yet has no pool:
 // listNVRAM makes one list it.
-func sources(h virt.Hypervisor, name string) (cloneSource, error) {
-	text, err := h.DomainXML(name, true)
-	if err != nil {
-		return cloneSource{}, err
+func sources(h virt.Hypervisor, d *libvirtxml.Domain) (cloneSource, error) {
+	src := cloneSource{domain: d}
+	for _, disk := range domxml.WritableDisks(d) {
+		located, err := virt.LocateDisk(h, d.Name, disk)
+		if err != nil {
+			return cloneSource{}, err
+		}
+		src.disks = append(src.disks, located)
 	}
-	d, err := domxml.Parse(text)
-	if err != nil {
-		return cloneSource{}, err
-	}
-	disks, err := writableDisks(h, d)
-	if err != nil {
-		return cloneSource{}, err
-	}
-	src := cloneSource{domain: d, disks: disks}
 	if nv, ok := domxml.NVRAMOf(d); ok && nv.Path != "" {
 		pool, vol, err := virt.FindNVRAM(h, nv.Path)
 		if err != nil {
-			return cloneSource{}, failure.Wrap(failure.KindOf(err), err, "NVRAM %s of %s is in no storage pool", nv.Path, name)
+			return cloneSource{}, failure.Wrap(failure.KindOf(err), err, "NVRAM %s of %s is in no storage pool", nv.Path, d.Name)
 		}
 		src.nvram, src.nvramPath, src.nvramFormat = &poolVolume{pool, vol}, nv.Path, nv.Format
 	}
@@ -175,29 +203,6 @@ func defineClone(h virt.Hypervisor, d *libvirtxml.Domain, name string, paths map
 	}
 	_, err = h.DefineDomain(text)
 	return err
-}
-
-// writableDisks are the disks a clone gets its own copy of. A read-only or
-// shareable disk, such as an installer ISO, stays shared.
-func writableDisks(h virt.Hypervisor, d *libvirtxml.Domain) ([]domxml.Disk, error) {
-	var out []domxml.Disk
-	for _, disk := range domxml.Disks(d) {
-		if disk.Device != "disk" || disk.Shared {
-			continue
-		}
-		if disk.Pool == "" {
-			if disk.Source == "" {
-				continue
-			}
-			pool, vol, err := h.VolumeByPath(disk.Source)
-			if err != nil {
-				return nil, failure.Wrap(failure.KindOf(err), err, "disk %s is in no storage pool", disk.Source)
-			}
-			disk.Pool, disk.Volume = pool, vol
-		}
-		out = append(out, disk)
-	}
-	return out, nil
 }
 
 // copyDisks copies each disk to a new volume next to it and gives the path
@@ -260,23 +265,23 @@ func copyNVRAM(h virt.Hypervisor, src cloneSource, name string, created []poolVo
 // undefine that deletes it unlinks the file behind the back of the storage
 // driver, whose pool then still holds the name, and the copy of the new
 // clone's NVRAM under that name fails. Only an NVRAM no pool can list goes
-// with the undefine; a pool error stops the removal.
+// with the undefine; a pool error stops the removal. A network disk stays: a
+// clone of an older werft shares it with the build VM.
 func removeClone(h virt.Hypervisor, name string) error {
-	text, err := h.DomainXML(name, true)
-	if err != nil {
-		return err
-	}
-	d, err := domxml.Parse(text)
-	if err != nil {
-		return err
-	}
-	disks, err := writableDisks(h, d)
+	d, err := inactive(h, name)
 	if err != nil {
 		return err
 	}
 	var volumes []poolVolume
-	for _, disk := range disks {
-		volumes = append(volumes, poolVolume{disk.Pool, disk.Volume})
+	for _, disk := range domxml.WritableDisks(d) {
+		if !disk.Local() {
+			continue
+		}
+		located, err := virt.LocateDisk(h, name, disk)
+		if err != nil {
+			return err
+		}
+		volumes = append(volumes, poolVolume{located.Pool, located.Volume})
 	}
 	flags := virt.UndefineSnapshots
 	if nv, ok := domxml.NVRAMOf(d); ok {

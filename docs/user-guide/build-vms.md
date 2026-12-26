@@ -28,7 +28,7 @@ A reset point holds disk and UEFI variables of a shut-off VM. The default label 
 
 ```sh
 werft snapshot ubuntu-26-04                  # take clean-install
-werft snapshot --replace ubuntu-26-04 mine   # retake the label mine
+werft snapshot --replace ubuntu-26-04 mine   # retake the label mine; asks first
 werft snapshots ubuntu-26-04                 # list them; also works while the VM runs
 werft reset ubuntu-26-04 mine                # roll back; asks first
 ```
@@ -72,6 +72,8 @@ werft provision ubuntu-26-04 ubuntu-24-04 omarchy-4-0    # several build VMs, on
   on success and on failure. A VM that is off or does not answer on SSH keeps the change; werft then
   prints a warning or fails, and says what is left.
 - A run that fails leaves the VM running and prints the SSH command and the path of the log.
+- When the wait for SSH times out, the error ends with what the last `ssh` try printed, if it printed
+  something. `Permission denied` there means that the VM refused the werft key.
 - Each step line shows the time of day after the step number, in the log too.
 
 With several build VMs, `provision`:
@@ -103,6 +105,10 @@ werft images --prune                         # delete the old versions that no l
 
 - `seal` resets the build VM, so the VM loses what it wrote since the label.
 - `seal` needs a VM with one writable disk and UEFI firmware.
+- `seal` removes every werft key from the image: the key of the
+  [state directory](configuration.md#where-werft-keeps-state), and each key with the comment `werft`. It
+  refuses when `id_ed25519.pub` in the state directory is missing, damaged or of another key, and
+  says how to repair it.
 - `seal` needs a guest with systemd 255 or later. `werft prepare` and the `detect-guest` step record
   the version, so `seal` can refuse an older guest before it changes anything. When a seal of a reset
   point without that record times out at the login, run `werft prepare <vm>`, or on a
@@ -123,7 +129,7 @@ stay until `werft images --prune`.
 werft reset ubuntu-26-04 provision-base      # back to the base
 werft start ubuntu-26-04                     # make the change in the guest, then:
 werft stop ubuntu-26-04
-werft snapshot --replace ubuntu-26-04 provision-base
+werft snapshot --replace ubuntu-26-04 provision-base   # asks first
 werft seal ubuntu-26-04 provision-base       # new plain version
 werft provision ubuntu-26-04                 # new ubuntu-26-04-full with the reset point clean
 werft seal ubuntu-26-04-full clean           # new full version
