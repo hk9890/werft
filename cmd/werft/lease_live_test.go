@@ -95,6 +95,13 @@ func TestLeaseLive(t *testing.T) {
 	if err != nil || !strings.Contains(meta, "agent-ls") || !strings.Contains(meta, stock) {
 		t.Errorf("lease metadata = %q, %v", meta, err)
 	}
+	vms, _ := werftJSON(t, 0, "memory")["vms"].([]any)
+	if !slices.ContainsFunc(vms, func(v any) bool {
+		vm, _ := v.(map[string]any)
+		return vm["domain"] == name && vm["id"] == id && vm["owner"] == "agent-ls" && vm["memory_mib"] == 1024.0
+	}) {
+		t.Errorf("werft memory does not list lease %s with 1024 MiB: %v", id, vms)
+	}
 	text, err := h.DomainXML(name, true)
 	livetest.Must(t, err, "lease domain XML")
 	d, err := domxml.Parse(text)

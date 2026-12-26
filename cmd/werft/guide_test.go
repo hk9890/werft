@@ -61,7 +61,7 @@ func TestGuideNamesRealCommandsAndFlags(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"images", "lease", "leases", "extend", "release", "reap", "migrate"} {
+	for _, name := range []string{"images", "lease", "leases", "extend", "release", "reap", "memory", "migrate"} {
 		if !named[name] {
 			t.Errorf("the check did not see command %q in the guide", name)
 		}

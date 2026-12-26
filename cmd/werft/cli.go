@@ -79,6 +79,7 @@ func init() {
 		{name: "lease", args: "<image> [--tier plain|full] [--stock name] [--memory mib] [--cpus n] [--for duration] [--owner o] [--desktop] [--view]", summary: "lease a disposable VM from a stock image, the newest by default; returns when SSH answers; --desktop also logs in to the desktop", agent: true, userFlags: []string{"view"}, run: (*cli).cmdLease},
 		{name: "leases", summary: "list the leases: id, owner, image, tier, state, address, expiry; releases expired ones first", agent: true, run: (*cli).cmdLeases},
 		{name: "list", summary: "list all VMs: state, disk use, reset points, LUKS marker, address", run: (*cli).cmdList},
+		{name: "memory", summary: "show the memory of the host, the memory limit of all VMs, and each VM that uses memory, with its lease, owner and expiry; changes nothing", agent: true, run: (*cli).cmdMemory},
 		{name: "migrate", args: "[--yes] <name>", summary: "convert the UEFI variables of a shut-off VM from raw to qcow2, so it can take reset points", run: (*cli).cmdMigrate},
 		{name: "prepare", args: "[--yes] [--recipe file] <name>", summary: "make a stock install the base provision starts from: werft key and your own key, hostname, provision-base", run: (*cli).cmdPrepare},
 		{name: "provision", args: "[--yes] [--recipe file] [--key mount] <name>...", summary: "run the recipe on each <name> from provision-base and keep the result as <name>-full; several names run one after another, with every question and secret asked first", run: (*cli).cmdProvision},
