@@ -46,9 +46,9 @@ const (
 	MinDesktopLifetime = 30 * time.Minute
 	// MaxLifetime caps the lifetime at lease time; werft extend adds more.
 	MaxLifetime = 24 * time.Hour
-	// Memory is the memory of a lease without --memory, when its stock image
-	// has more: the memory of all VMs is limited, so a lease takes little by
-	// default.
+	// Memory is the most memory a lease without --memory gets, unless its
+	// stock definition cannot be resized (capMemory): the memory of all VMs
+	// is limited, so a lease takes little by default.
 	Memory = 4 << 30
 	// MinMemory is the least memory werft lease --memory gives a VM. It
 	// catches a size given in GiB where MiB is meant.
@@ -130,8 +130,8 @@ type Env struct {
 func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, format+"\n", args...) }
 
 // Options are the choices of werft lease. A zero Memory is that of the stock
-// definition, at most Memory; a zero CPUs keeps the value of the stock
-// definition; a zero Lifetime is Lifetime.
+// definition, capped as capMemory does; a zero CPUs keeps the value of the
+// stock definition; a zero Lifetime is Lifetime.
 type Options struct {
 	Owner string
 	// Memory is the memory of the VM in bytes.
@@ -248,7 +248,7 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	return l, steps.Desktop(r)
 }
 
-// capMemory gives d at most Memory. A d that Resize refuses keeps its size:
+// capMemory gives d at most the constant Memory. A d that Resize refuses keeps its size:
 // --memory cannot change it either, so an error would leave no way to lease
 // it.
 func capMemory(d *libvirtxml.Domain) {
