@@ -26,7 +26,7 @@ import (
 func (c *cli) cmdSeal(args []string) error {
 	fs := flag.NewFlagSet("seal", flag.ContinueOnError)
 	var yes bool
-	fs.BoolVar(&yes, "yes", false, "reset the build VM to the label without asking")
+	fs.BoolVar(&yes, "yes", false, "reset the build VM to the label, and delete a -full build VM after its seal, without asking")
 	fs.BoolVar(&yes, "y", false, "short for --yes")
 	recipePath := fs.String("recipe", "", "the recipe whose guest_password gives the disk password of a LUKS build VM; default: the recipe config.toml names for the image")
 	if err := c.parseFlags(fs, "seal", args); err != nil {
@@ -70,7 +70,11 @@ func (c *cli) cmdSeal(args []string) error {
 			return err
 		}
 	}
-	if err := c.confirm(yes, fmt.Sprintf("Seal resets %s to '%s'. Everything written since is lost. Seal it?", name, label)); err != nil {
+	question := fmt.Sprintf("Seal resets %s to '%s'. Everything written since is lost. Seal it?", name, label)
+	if s.Tier == image.Full {
+		question = fmt.Sprintf("Seal resets %s to '%s', and deletes %s with all its reset points once the stock image is made. Seal it?", name, label, name)
+	}
+	if err := c.confirm(yes, question); err != nil {
 		return err
 	}
 	shell, key, cleanup, err := c.rootShell()

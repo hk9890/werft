@@ -45,7 +45,7 @@ func TestProvisionUbuntu(t *testing.T) {
 		"^viewer close testvm$", "^ssh sudo .*mv -f .* sh '/etc/gdm3/custom.conf'$", "systemctl poweroff",
 		"^CreateVolumeFrom testvm-full.qcow2 testvm.qcow2$", "^CreateVolumeFrom testvm-full_VARS.qcow2 testvm_VARS.qcow2$", "^DefineDomain testvm-full$", "^dconf copy$",
 		"^StartDomain testvm-full$", "^ssh sudo .*systemd-id128 new.* sh 'testvm-full'$", "systemctl poweroff",
-		"^CreateSnapshot testvm-full clean$")
+		"^CreateSnapshot testvm-full clean$", "^RevertSnapshot testvm provision-base$")
 	if n := w.count("restart gdm"); n != 1 {
 		t.Errorf("gdm restarts %d times, want once", n)
 	}

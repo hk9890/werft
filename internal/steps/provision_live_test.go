@@ -74,7 +74,8 @@ echo "PASS  live"
 
 // TestProvisionLive runs a provision recipe on a scratch domain made from the
 // cloud image: reset, boot, wait-ssh over vsock, upload, run, checks,
-// poweroff, clone, generalize and snapshot. The desktop and hardware steps
+// poweroff, clone, generalize, snapshot and the reset of the build VM, which
+// must give the disk space of the run back to the host. The desktop and hardware steps
 // need a desktop guest and a USB stick, so they are left out.
 func TestProvisionLive(t *testing.T) {
 	h := livetest.Connect(t)
@@ -94,7 +95,7 @@ func TestProvisionLive(t *testing.T) {
 	g.Poweroff()
 
 	dir := t.TempDir()
-	livetest.Must(t, os.WriteFile(filepath.Join(dir, "mark.sh"), []byte("touch /root/werft-ran\necho machine-id=$(cat /etc/machine-id)\n"), 0o644), "write mark.sh")
+	livetest.Must(t, os.WriteFile(filepath.Join(dir, "mark.sh"), []byte("touch /root/werft-ran\nhead -c 200M /dev/urandom >/root/bulk && sync\necho machine-id=$(cat /etc/machine-id)\n"), 0o644), "write mark.sh")
 	livetest.Must(t, os.MkdirAll(filepath.Join(dir, "checks"), 0o755), "make checks")
 	livetest.Must(t, os.WriteFile(filepath.Join(dir, "checks", "run.sh"), []byte(liveChecks), 0o755), "write run.sh")
 	livetest.Must(t, os.WriteFile(filepath.Join(dir, "recipe.toml"), []byte(liveRecipe), 0o644), "write recipe")
@@ -110,11 +111,21 @@ func TestProvisionLive(t *testing.T) {
 		BuildVM: g.Name, Domain: g.Name, User: "root", GuestDir: "/tmp/werft-provision",
 		SSHConfig: sshConfig, Addr: guest.Addr{User: "root"},
 	}).Init()
-	if err := pipeline.Execute(r, steps.FromRecipe(rec)); err != nil {
+	// Control: the build VM holds the bulk data until the last step resets it.
+	entries := steps.FromRecipe(rec)
+	var full uint64
+	last := len(entries) - 1
+	entries = append(entries[:last:last], pipeline.Entry{Name: "measure", Step: measure{g.DiskVolume(), &full}}, entries[last])
+	if err := pipeline.Execute(r, entries); err != nil {
 		t.Fatalf("provision: %v\nconsole:\n%s", err, livetest.ConsoleTail(h, g.ConsoleVolume()))
 	}
 	if !strings.Contains(out.String(), "checks: PASS") {
 		t.Error("the checks did not pass")
+	}
+	info, err := h.VolumeInfo(livetest.Pool, g.DiskVolume())
+	livetest.Must(t, err, "size of the disk of "+g.Name)
+	if info.Allocation+150<<20 > full {
+		t.Errorf("the disk of %s has %d bytes after the reset and %d before it; want the 200 MiB of the run freed", g.Name, info.Allocation, full)
 	}
 	if r.Domain != clone {
 		t.Errorf("the run ends on %s, not on %s", r.Domain, clone)
@@ -171,6 +182,20 @@ func removeClone(t *testing.T, h *libvirt.Adapter, name string) {
 	_ = h.DestroyDomain(name)
 	_ = h.UndefineDomain(name, virt.UndefineSnapshots|virt.UndefineNVRAM)
 	livetest.DeleteVolumes(h, name+".qcow2", name+"_VARS.qcow2")
+}
+
+// measure reads the allocated size of a volume in the middle of a run.
+type measure struct {
+	volume string
+	size   *uint64
+}
+
+func (measure) Check(*pipeline.Run) error { return nil }
+
+func (m measure) Run(r *pipeline.Run) error {
+	info, err := r.H.VolumeInfo(livetest.Pool, m.volume)
+	*m.size = info.Allocation
+	return err
 }
 
 type noHost struct{}

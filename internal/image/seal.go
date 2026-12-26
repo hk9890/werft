@@ -216,7 +216,8 @@ func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, form
 // temporary domain on the stock volumes, copies disk and NVRAM into them,
 // seals them in the temporary domain, and writes the record. A failed run
 // removes the temporary domain and the volumes, and names what it could not
-// remove.
+// remove. After the record of a full tier is written, Run deletes the -full
+// build VM.
 func (s *Seal) Run(e Env) (rec Record, err error) {
 	if err := Writable(e.Catalog); err != nil {
 		return Record{}, err
@@ -258,15 +259,43 @@ func (s *Seal) Run(e Env) (rec Record, err error) {
 	if err = e.H.UndefineDomain(rec.Name, virt.UndefineKeepNVRAM); err != nil {
 		return rec, err
 	}
-	release, err := e.Global()
-	if err != nil {
+	if err = record(e, rec); err != nil {
 		return rec, err
 	}
-	defer release()
-	if err = add(e.Catalog, rec); err != nil {
-		return rec, failure.Wrap(failure.KindOf(err), err, "write %s", e.Catalog)
+	if s.Tier == Full {
+		s.removeBuildVM(e)
 	}
 	return rec, nil
+}
+
+// record adds rec to the catalog under the global lock.
+func record(e Env, rec Record) error {
+	release, err := e.Global()
+	if err != nil {
+		return err
+	}
+	defer release()
+	if err := add(e.Catalog, rec); err != nil {
+		return failure.Wrap(failure.KindOf(err), err, "write %s", e.Catalog)
+	}
+	return nil
+}
+
+// removeBuildVM deletes the sealed -full build VM: the stock image holds the
+// same disk, and provision makes the VM again. A VM that was started during
+// the seal stays. A failure is a warning, because the stock image is complete.
+func (s *Seal) removeBuildVM(e Env) {
+	state, err := e.H.DomainState(s.BuildVM)
+	if err == nil && state != virt.StateShutOff {
+		err = failure.New(failure.Conflict, "it is %s", state)
+	}
+	if err == nil {
+		e.printf("Deleting %s; the stock image holds its result", s.BuildVM)
+		err = steps.RemoveClone(e.H, s.BuildVM)
+	}
+	if err != nil {
+		e.printf("warning: %s is sealed, but %s is not fully deleted: %v", s.BuildVM, s.BuildVM, err)
+	}
 }
 
 // diskPassword reads the disk password of a LUKS build VM, before anything

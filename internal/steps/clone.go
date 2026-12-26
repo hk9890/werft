@@ -110,7 +110,7 @@ func (Clone) Run(r *pipeline.Run) error {
 	}
 	if exists {
 		r.Printf("Removing the old %s", t)
-		if err := removeClone(r.H, t); err != nil {
+		if err := RemoveClone(r.H, t); err != nil {
 			return err
 		}
 	}
@@ -260,14 +260,14 @@ func copyNVRAM(h virt.Hypervisor, src cloneSource, name string, created []poolVo
 	return v.Path, append(created, poolVolume{src.nvram.pool, copyName}), nil
 }
 
-// removeClone undefines the shut-off clone with its reset points, and
+// RemoveClone undefines the shut-off clone with its reset points, and
 // deletes its own disk and NVRAM volumes. An NVRAM in a pool goes through the storage API: an
 // undefine that deletes it unlinks the file behind the back of the storage
 // driver, whose pool then still holds the name, and the copy of the new
 // clone's NVRAM under that name fails. Only an NVRAM no pool can list goes
 // with the undefine; a pool error stops the removal. A network disk stays: a
 // clone of an older werft shares it with the build VM.
-func removeClone(h virt.Hypervisor, name string) error {
+func RemoveClone(h virt.Hypervisor, name string) error {
 	d, err := inactive(h, name)
 	if err != nil {
 		return err
@@ -330,6 +330,35 @@ func (Generalize) Run(r *pipeline.Run) error {
 		return failure.Wrap(failure.Failed, err, "could not generalize %s", r.Domain)
 	}
 	return poweroff(r)
+}
+
+// ResetBuildVM rolls the build VM back to Label, the reset point its recipe
+// starts from, after the clone holds the result. The build VM would else keep
+// a second copy of the result until the next provision, which starts with the
+// same reset. libvirt frees the space in the disk file at the revert. The
+// build VM keeps its state when no clone was made or the clone has no reset
+// point. A reset that fails is a warning: the result is complete.
+type ResetBuildVM struct{ Label string }
+
+func (ResetBuildVM) Check(*pipeline.Run) error { return nil }
+
+func (s ResetBuildVM) Run(r *pipeline.Run) error {
+	if r.Domain == r.BuildVM {
+		return nil
+	}
+	points, err := r.H.Snapshots(r.Domain)
+	if err == nil && len(points) == 0 {
+		r.Printf("%s has no reset point, so %s keeps its state", r.Domain, r.BuildVM)
+		return nil
+	}
+	if err == nil {
+		r.Printf("Resetting %s to '%s'; %s holds the result", r.BuildVM, s.Label, r.Domain)
+		err = resetpoint.Revert(r.H, r.BuildVM, s.Label)
+	}
+	if err != nil {
+		r.Printf("warning: %s is not reset and keeps the disk space of this run: %v", r.BuildVM, err)
+	}
+	return nil
 }
 
 // Snapshot takes a reset point of the shut-off domain. On a build VM that
