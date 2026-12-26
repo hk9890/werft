@@ -46,7 +46,10 @@ func nameAndLabel(fs *flag.FlagSet, command string) (name, label string, err err
 
 func (c *cli) cmdSnapshot(args []string) error {
 	fs := flag.NewFlagSet("snapshot", flag.ContinueOnError)
-	replace := fs.Bool("replace", false, "delete a reset point with the same label first")
+	replace := fs.Bool("replace", false, "delete a reset point with the same label first; asks before it does")
+	var yes bool
+	fs.BoolVar(&yes, "yes", false, "replace without asking")
+	fs.BoolVar(&yes, "y", false, "short for --yes")
 	if err := c.parseFlags(fs, "snapshot", args); err != nil {
 		return err
 	}
@@ -59,7 +62,15 @@ func (c *cli) cmdSnapshot(args []string) error {
 		return err
 	}
 	defer done()
-	replaced, _ := resetpoint.Has(h, name, label)
+	replaced, err := resetpoint.CheckTake(h, name, label, *replace)
+	if err != nil {
+		return err
+	}
+	if replaced {
+		if err := c.confirm(yes, fmt.Sprintf("Replace the reset point '%s' of %s? The state it holds is lost.", label, name)); err != nil {
+			return err
+		}
+	}
 	if err := resetpoint.Take(h, name, label, *replace); err != nil {
 		return err
 	}

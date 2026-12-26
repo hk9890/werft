@@ -28,7 +28,7 @@ A reset point holds disk and UEFI variables of a shut-off VM. The default label 
 
 ```sh
 werft snapshot ubuntu-26-04                  # take clean-install
-werft snapshot --replace ubuntu-26-04 mine   # retake the label mine
+werft snapshot --replace ubuntu-26-04 mine   # retake the label mine; asks first
 werft snapshots ubuntu-26-04                 # list them; also works while the VM runs
 werft reset ubuntu-26-04 mine                # roll back; asks first
 ```
@@ -125,7 +125,7 @@ stay until `werft images --prune`.
 werft reset ubuntu-26-04 provision-base      # back to the base
 werft start ubuntu-26-04                     # make the change in the guest, then:
 werft stop ubuntu-26-04
-werft snapshot --replace ubuntu-26-04 provision-base
+werft snapshot --replace ubuntu-26-04 provision-base   # asks first
 werft seal ubuntu-26-04 provision-base       # new plain version
 werft provision ubuntu-26-04                 # new ubuntu-26-04-full with the reset point clean
 werft seal ubuntu-26-04-full clean           # new full version

@@ -65,25 +65,34 @@ func Has(h virt.Hypervisor, domain, label string) (bool, error) {
 // deleted first, since libvirt cannot overwrite one; without it an existing
 // label is a conflict.
 func Take(h virt.Hypervisor, domain, label string, replace bool) error {
-	if err := requireShutOff(h, domain, "a reset point"); err != nil {
-		return err
-	}
-	if err := Guard(h, domain); err != nil {
-		return err
-	}
-	exists, err := Has(h, domain, label)
+	exists, err := CheckTake(h, domain, label, replace)
 	if err != nil {
 		return err
 	}
 	if exists {
-		if !replace {
-			return failure.New(failure.Conflict, "%s already has a reset point '%s'; werft snapshots %s lists them, --replace retakes it", domain, label, domain)
-		}
 		if err := h.DeleteSnapshot(domain, label); err != nil {
 			return err
 		}
 	}
 	return h.CreateSnapshot(domain, label, "")
+}
+
+// CheckTake fails unless Take can save the domain as label now, and reports
+// whether Take deletes an existing label first.
+func CheckTake(h virt.Hypervisor, domain, label string, replace bool) (exists bool, err error) {
+	if err := requireShutOff(h, domain, "a reset point"); err != nil {
+		return false, err
+	}
+	if err := Guard(h, domain); err != nil {
+		return false, err
+	}
+	if exists, err = Has(h, domain, label); err != nil {
+		return false, err
+	}
+	if exists && !replace {
+		return true, failure.New(failure.Conflict, "%s already has a reset point '%s'; werft snapshots %s lists them, --replace retakes it", domain, label, domain)
+	}
+	return exists, nil
 }
 
 // Revert restores the shut-off domain to label.

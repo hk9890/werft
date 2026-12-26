@@ -96,7 +96,7 @@ func init() {
 		{name: "run", args: "<lease-id> <shell-command>", summary: "run one quoted command in a lease, in its desktop session when it has one", agent: true, run: (*cli).cmdRun},
 		{name: "screenshot", args: "<lease-id> [--region wxh+x+y]", summary: "save the screen of a lease as a PNG file and print its path", agent: true, run: (*cli).cmdScreenshot},
 		{name: "seal", args: "[--yes] [--recipe file] <build-vm> <label>", summary: "make a new stock image version from a reset point of a build VM; provision-base gives the plain tier, clean on <x>-full the full tier", run: (*cli).cmdSeal},
-		{name: "snapshot", args: "[--replace] <name> [label]", summary: "take a reset point of a shut-off VM (default label: clean-install); --replace retakes one", run: (*cli).cmdSnapshot},
+		{name: "snapshot", args: "[--replace] [--yes] <name> [label]", summary: "take a reset point of a shut-off VM (default label: clean-install); --replace retakes one and asks first", run: (*cli).cmdSnapshot},
 		{name: "snapshots", args: "<name>", summary: "list the reset points of a VM", run: (*cli).cmdSnapshots},
 		{name: "start", args: "[--view] <name>", summary: "start a VM headless, type the disk password of an encrypted one, and wait for its address; --view also opens virt-viewer", run: (*cli).cmdStart},
 		{name: "stop", args: "[--force] <name>", summary: "ACPI shutdown and wait; --force forces the VM off at once", run: (*cli).cmdStop},
