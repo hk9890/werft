@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -144,8 +145,10 @@ func Load(path string) (Config, error) {
 	if c.Pool == "" {
 		return Config{}, fmt.Errorf("read %s: pool is empty", path)
 	}
-	if md.IsDefined("max_vm_memory_mib") && c.MaxVMMemoryMiB == 0 {
-		return Config{}, fmt.Errorf("read %s: max_vm_memory_mib is 0; set a size in MiB or leave it out", path)
+	// The decoder turns a negative number into a huge one, and the size in
+	// bytes must fit too.
+	if md.IsDefined("max_vm_memory_mib") && (c.MaxVMMemoryMiB == 0 || c.MaxVMMemoryMiB > math.MaxUint64>>20) {
+		return Config{}, fmt.Errorf("read %s: max_vm_memory_mib is not a size in MiB of at least 1; set one or leave the key out", path)
 	}
 	for _, name := range c.Families.Names() {
 		f := c.Families[name]
