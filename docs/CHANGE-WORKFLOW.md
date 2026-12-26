@@ -32,8 +32,10 @@ Call the Skill tool with `commit-commands:commit-push-pr` for the standard flow.
 1. Open the PR against `main` with `gh pr create`.
 2. Review the PR against [REVIEWING.md](REVIEWING.md): call the Skill tool with
    `worktree-flow:worktree-review` and the PR number. Only a PR on the
-   [skip list](REVIEWING.md#skip-list) merges without this step.
-3. Run `gh pr checks --watch` and fix every red check before the merge.
+   [skip list](REVIEWING.md#skip-list) merges without this step. The merge waits until the user
+   answered each question that the review leaves to them.
+3. Run `gh pr checks --watch` and fix every red check before the merge. Review a commit
+   pushed after step 2 as step 2 says.
 4. Merge with `gh pr merge --merge`. The history keeps merge commits; use no squash and no rebase.
    Do not add `--delete-branch` from a worktree: it switches to `main`, which the main checkout
    holds.
