@@ -46,12 +46,40 @@ func TestBootSeesADiskOpenedByHand(t *testing.T) {
 	if !strings.Contains(w.out.String(), "The disk of testvm was opened already, by hand; werft typed nothing") {
 		t.Errorf("no word of the open disk:\n%s", w.out.String())
 	}
-	if r.Addr.Host == "" {
-		t.Error("the probe set no address")
-	}
 	w.shell.fail["^true$"] = true
 	if err := (steps.WaitSSH{}).Run(r); !failure.Is(err, failure.Timeout) || strings.Contains(err.Error(), "disk password") {
 		t.Errorf("a later SSH failure = %v, want no word of a password werft never typed", err)
+	}
+}
+
+// TestBootTypesNothingAtALoginScreen: a person opened the disk, the login
+// screen holds still as a prompt does, and sshd refuses the werft key.
+func TestBootTypesNothingAtALoginScreen(t *testing.T) {
+	w := newWorld(t)
+	w.omarchy()
+	w.shell.locks, w.shell.keyRejected = false, true
+	if _, err := w.run(bootOnly(), true); err != nil {
+		t.Fatalf("boot: %v", err)
+	}
+	if w.index("^SendKey") >= 0 {
+		t.Errorf("keys were typed at a login screen:\n  %s", strings.Join(w.entries(), "\n  "))
+	}
+}
+
+// TestBootReadsTheLeasesOfAnEncryptedVMOnly: when the DHCP leases cannot be
+// read, an encrypted VM does not start, because werft could not tell an open disk
+// from a prompt. Any other VM starts.
+func TestBootReadsTheLeasesOfAnEncryptedVMOnly(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		w := newWorld(t)
+		if encrypted {
+			w.omarchy()
+		}
+		w.h.leasesErr = failure.New(failure.Failed, "network lookup failed")
+		_, err := w.run(bootOnly(), true)
+		if started := w.h.starts > 0; started == encrypted || (err != nil) != encrypted {
+			t.Errorf("encrypted %v: started %v, %v", encrypted, started, err)
+		}
 	}
 }
 

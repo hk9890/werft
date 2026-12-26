@@ -204,6 +204,8 @@ type recorder struct {
 	w *world
 	// noLeases gives no MAC an address, as a guest held in its initramfs.
 	noLeases bool
+	// leasesErr makes every read of the DHCP leases fail.
+	leasesErr error
 	// starts renews every lease at each start, as a booting guest does.
 	starts int64
 	// staleLeases keeps the leases of an earlier boot and renews none, as a
@@ -292,6 +294,9 @@ func (h *recorder) SendKey(domain string, keys []uint32, hold time.Duration) err
 }
 
 func (h *recorder) DHCPLeases(network, mac string) ([]virt.DHCPLease, error) {
+	if h.leasesErr != nil {
+		return nil, h.leasesErr
+	}
 	if h.noLeases {
 		return nil, nil
 	}

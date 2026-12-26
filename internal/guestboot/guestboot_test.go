@@ -76,6 +76,54 @@ func TestOpenDiskAsksOnceMoreBeforeItTypes(t *testing.T) {
 	}
 }
 
+// TestOpenDiskTypesNothingAfterAnInterrupt: Ctrl-C kills the ssh of the last
+// probe, which then says nothing about the disk.
+func TestOpenDiskTypesNothingAfterAnInterrupt(t *testing.T) {
+	f := running(t, "")
+	screen := &virttest.PromptScreen{Fake: f}
+	s := session(screen)
+	ctx, cancel := context.WithCancel(context.Background())
+	s.Ctx = ctx
+	_, err := s.OpenDisk(guestboot.Disk{Password: "pw", TypedHint: hint, Opened: func() bool {
+		if screen.Shots > console.DefaultPrompt.Still {
+			cancel()
+		}
+		return false
+	}})
+	if !errors.Is(err, context.Canceled) || len(f.SentKeys("vm")) != 0 {
+		t.Errorf("OpenDisk = %v with the keys %v, want interrupted and no keys", err, f.SentKeys("vm"))
+	}
+}
+
+func TestDiskOpenedAsksOnlyTheGuest(t *testing.T) {
+	old := virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.0.2.1", Expiry: 10}
+	f := running(t, "")
+	f.AddDHCPLease("default", old)
+	s := session(f)
+	s.Shell = sshd{errors.New("Permission denied (publickey).")}
+	if s.DiskOpened("tester", []virt.DHCPLease{old})() {
+		t.Error("the machine at the address of the last boot counts as the guest")
+	}
+	s.Shell = sshd{}
+	if !s.DiskOpened("tester", []virt.DHCPLease{old})() {
+		t.Error("a login at the lease of a resumed guest is no answer")
+	}
+	s.Shell = sshd{errors.New("Permission denied (publickey).")}
+	renewed := old
+	renewed.Expiry = 20
+	f.AddDHCPLease("default", renewed)
+	if !s.DiskOpened("tester", []virt.DHCPLease{old})() {
+		t.Error("sshd at the renewed lease is no answer")
+	}
+	f = running(t, "<vsock model='virtio'><cid auto='yes'/></vsock>")
+	f.FailOn("DHCPLeases", failure.New(failure.Failed, "lost the network"))
+	s = session(f)
+	s.Shell = sshd{errors.New("Permission denied (publickey).")}
+	if !s.DiskOpened("tester", nil)() {
+		t.Error("sshd over vsock is no answer when the leases cannot be read")
+	}
+}
+
 func refuse(said string) func() (bool, string) { return func() (bool, string) { return false, said } }
 
 func TestWaitLoginExplainsATimeout(t *testing.T) {
@@ -146,6 +194,53 @@ func TestWaitAddress(t *testing.T) {
 	f.AddDHCPLease("default", renewed)
 	if got, err := session(f).WaitAddress(time.Minute, guest.TCPSystemd, []virt.DHCPLease{old}); err != nil || got != old.IP {
 		t.Errorf("with a renewed lease = %q, %v", got, err)
+	}
+}
+
+func TestAddressDoesNotWait(t *testing.T) {
+	f := running(t, "")
+	if got, err := session(f).Address(guest.TCPSystemd, nil); err != nil || got != "" {
+		t.Errorf("without a lease = %q, %v, want none", got, err)
+	}
+	f.AddDHCPLease("default", virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.168.122.5"})
+	if got, err := session(f).Address(guest.TCPSystemd, nil); err != nil || got != "192.168.122.5" {
+		t.Errorf("with a lease = %q, %v", got, err)
+	}
+}
+
+func TestAnswered(t *testing.T) {
+	for said, want := range map[string]bool{
+		"": false, "Connection refused": false,
+		"Can't open user config file /state/ssh_config: Permission denied": false,
+		"tester@vsock/3: Permission denied (publickey).":                   true,
+	} {
+		if got := guestboot.Answered(false, said); got != want {
+			t.Errorf("Answered of a try that said %q = %v, want %v", said, got, want)
+		}
+	}
+	if !guestboot.Answered(true, "") {
+		t.Error("a login is no answer")
+	}
+}
+
+// lateLease is a guest whose sshd is not on vsock, and that takes its lease
+// while the vsock login fails.
+type lateLease struct{ f *virttest.Fake }
+
+func (s lateLease) Run(_ context.Context, addr guest.Addr, _ string, _ io.Reader, _, _ io.Writer) error {
+	if strings.HasPrefix(addr.Host, "vsock/") {
+		s.f.AddDHCPLease("default", virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.0.2.1", Expiry: 10})
+		return errors.New("no sshd")
+	}
+	return nil
+}
+
+func TestDiskOpenedSeesALeaseTakenDuringTheVsockLogin(t *testing.T) {
+	f := running(t, "<vsock model='virtio'><cid auto='yes'/></vsock>")
+	s := session(f)
+	s.Shell = lateLease{f}
+	if !s.DiskOpened("tester", nil)() {
+		t.Error("the probe missed the new lease")
 	}
 }
 

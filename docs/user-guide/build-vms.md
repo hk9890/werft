@@ -18,8 +18,10 @@ keyring item or a `pass` entry for it. When every named source fails, it asks at
 empty answer leaves the password to you at the VM console. Without a named source, `start` types
 nothing. After the first `provision`, `start` also checks from time to time whether the VM answers
 on SSH, and once more before it types: when you opened the disk yourself in a viewer window first,
-it types nothing. A virt-viewer window from an earlier run gives a warning; a virt-manager window
-does not. Type nothing in such a window while werft waits for the disk prompt.
+it types nothing. A VM that refuses the werft key answers too. So does an SSH server that runs before
+the disk is open, such as dropbear in the initramfs: when it refuses the werft key, werft types
+nothing, and you open the disk yourself. A virt-viewer window from an earlier run gives a warning; a
+virt-manager window does not. Type nothing in such a window while werft waits for the disk prompt.
 
 ## Reset points
 
