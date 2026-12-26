@@ -40,6 +40,7 @@ func TestLoad(t *testing.T) {
 		{"user key set", write(t, `user_key = "~/.ssh/id_ecdsa"`), config.Config{Pool: "werft", UserKey: "/home/u/.ssh/id_ecdsa", Families: defaults.Families}, ""},
 		{"no user key", write(t, `user_key = ""`), config.Config{Pool: "werft", Families: defaults.Families}, ""},
 		{"unknown key", write(t, "pool = \"lab\"\nlimit = 3\n"), config.Config{}, "unknown keys: limit"},
+		{"program for memory pressure", write(t, "on_memory_pressure = \"~/bin/ask\"\n"), config.Config{Pool: "werft", OnMemoryPressure: "/home/u/bin/ask", UserKey: defaults.UserKey, Families: defaults.Families}, ""},
 		{"VM memory limit of 0", write(t, "max_vm_memory_mib = 0\n"), config.Config{}, "max_vm_memory_mib is not a size"},
 		{"negative VM memory limit", write(t, "max_vm_memory_mib = -1\n"), config.Config{}, "max_vm_memory_mib is not a size"},
 		{"VM memory limit that overflows in bytes", write(t, "max_vm_memory_mib = 17592186044416\n"), config.Config{}, "max_vm_memory_mib is not a size"},

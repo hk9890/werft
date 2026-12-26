@@ -24,6 +24,9 @@ type Config struct {
 	// can have when werft lease adds one. 0 means that the file does not set
 	// it; lease.Env.MaxVMMemory says what then holds.
 	MaxVMMemoryMiB uint64 `toml:"max_vm_memory_mib"`
+	// OnMemoryPressure is the program that werft lease starts when it refuses
+	// a lease because of MaxVMMemoryMiB. Empty means none.
+	OnMemoryPressure string `toml:"on_memory_pressure"`
 	// Recipe is the provision recipe of every build VM that Recipes does not
 	// name.
 	Recipe string `toml:"recipe"`
@@ -175,6 +178,7 @@ func resolvePaths(dir string, c Config) Config {
 		c.Recipes[vm] = resolve(dir, p)
 	}
 	c.UserKey = resolve(dir, c.UserKey)
+	c.OnMemoryPressure = resolve(dir, c.OnMemoryPressure)
 	return c
 }
 

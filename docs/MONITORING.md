@@ -17,8 +17,8 @@ writes no log: its output is stderr only.
 - Get the path from the `log:` line of the error (`error.message` under `--json`); a successful run
   also returns it in the `log` field.
 - The file name holds the UTC time of the start.
-- List the logs, newest first: `ls -t ~/.local/state/werft/logs/` (`$XDG_STATE_HOME/werft/logs/`
-  when that is set, see `state.Root`).
+- List the logs, newest first: `ls -t ~/.local/state/werft/logs/provision-*` (under
+  `$XDG_STATE_HOME/werft/logs/` when that is set, see `state.Root`).
 - The log is the stderr of the run as plain text: `ansi.Strip` removes the terminal escapes.
 - A failed run ends with the line `werft: <error>`. Read the last lines first:
   `tail -n 40 <log>`.
@@ -85,8 +85,8 @@ When the lease failed by itself, werft saves the screen of the domain before the
 - Get the path from the error: `its last screen is in <path>` (`error.message` under `--json`).
   When the screenshot failed, the error says `no last screen saved:` and why.
 - What the error texts mean, and when no screen is saved: the comments in
-  `internal/lease/evidence.go`. For `the last ssh try said:`, the comment of `connect` in
-  `internal/lease/lease.go`.
+  `internal/lease/evidence.go`. For `the last ssh try said:`, the comment of `WaitLogin` in
+  `internal/guestboot/guestboot.go`.
 - The file name starts with the UTC time. List the screens, newest first:
   `ls -r ~/.local/state/werft/evidence/`.
 - werft keeps only the newest files (`lease.KeepEvidence`). Copy a file elsewhere to keep it.

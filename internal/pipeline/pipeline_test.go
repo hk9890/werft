@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/virttest"
@@ -86,7 +87,7 @@ func (p prompter) ReadSecret(prompt string) (string, error) {
 func newRun(log *[]string) *pipeline.Run {
 	f := virttest.New()
 	_, _ = f.DefineDomain("<domain type='kvm'><name>vm</name></domain>")
-	return (&pipeline.Run{H: f, Out: &bytes.Buffer{}, Prompter: prompter{log: log}, Domain: "vm", BuildVM: "vm"}).Init()
+	return (&pipeline.Run{Session: guestboot.Session{H: f, Out: &bytes.Buffer{}, Domain: "vm"}, Prompter: prompter{log: log}, BuildVM: "vm"}).Init()
 }
 
 func TestChecksAndSecretsComeBeforeAnyRun(t *testing.T) {
@@ -285,45 +286,6 @@ func TestInterruptEndsAPause(t *testing.T) {
 	}
 	if d := time.Since(start); d > 5*time.Second {
 		t.Errorf("the wait took %v after the interrupt", d)
-	}
-}
-
-func TestPollLoginPausesGrow(t *testing.T) {
-	var log []string
-	r := newRun(&log)
-	r.Now = func() time.Time { return time.Time{} }
-	var pauses []time.Duration
-	r.Sleep = func(d time.Duration) { pauses = append(pauses, d) }
-	err := r.PollLogin(20*time.Second, "no SSH", func() bool { return false })
-	if !failure.Is(err, failure.Timeout) || err.Error() != "no SSH within 20s" {
-		t.Fatalf("err = %v", err)
-	}
-	want := []time.Duration{time.Second, 2 * time.Second, 4 * time.Second, 8 * time.Second, 5 * time.Second}
-	if !slices.Equal(pauses, want) {
-		t.Errorf("pauses = %v, want %v", pauses, want)
-	}
-}
-
-// TestPollCountsTheTimeOfATry: an ssh try takes seconds, and a wait that
-// counted only its pauses would run far past its timeout.
-func TestPollCountsTheTimeOfATry(t *testing.T) {
-	var log []string
-	r := newRun(&log)
-	var now time.Time
-	r.Now = func() time.Time { return now }
-	r.Sleep = func(d time.Duration) { now = now.Add(d) }
-	tries := 0
-	err := r.Poll(20*time.Second, time.Second, "no SSH", func() bool {
-		tries++
-		now = now.Add(9 * time.Second)
-		return false
-	})
-	if !failure.Is(err, failure.Timeout) || tries != 3 {
-		t.Errorf("Poll of 20s with tries of 9s = %v after %d tries, want a timeout after 3", err, tries)
-	}
-	now = time.Time{}
-	if err := r.Poll(time.Second, time.Second, "no SSH", func() bool { now = now.Add(time.Minute); return true }); err != nil {
-		t.Errorf("Poll whose last try succeeds after the timeout = %v", err)
 	}
 }
 

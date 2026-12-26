@@ -3,7 +3,6 @@
 package lease
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -26,6 +25,7 @@ import (
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/image"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/secret"
@@ -107,6 +107,12 @@ type Env struct {
 	// can have when a lease starts. 0 means the memory of the host less
 	// HostReserve.
 	MaxVMMemory uint64
+	// OnMemoryPressure starts the program of the user that hears of a lease
+	// refused because of MaxVMMemory, and does not wait for it; nil starts
+	// none.
+	OnMemoryPressure func(stdin, log *os.File) error
+	// Meminfo is the path of /proc/meminfo, which OnMemoryPressure needs.
+	Meminfo string
 	// Shell logs in with the ssh_config at config.
 	Shell func(config string) guest.Shell
 	// NewKey makes an ed25519 key pair at path.
@@ -284,25 +290,22 @@ func desktopFile(e Env, id string) string { return filepath.Join(e.Dir.Lease(id)
 // guestRun is a run of steps in the guest of l, a lease of rec.
 func guestRun(e Env, l Lease, rec image.Record) *pipeline.Run {
 	return (&pipeline.Run{
-		Ctx: e.Ctx, Sleep: e.Sleep, H: e.H, Shell: e.Shell(l.SSHConfig), Out: e.Out,
-		Domain: l.Domain, User: l.User, Families: e.Families, Family: rec.Family, GuestDir: e.GuestDir,
+		Session: guestboot.Session{Ctx: e.Ctx, Sleep: e.Sleep, H: e.H, Shell: e.Shell(l.SSHConfig), Out: e.Out, Domain: l.Domain},
+		User:    l.User, Families: e.Families, Family: rec.Family, GuestDir: e.GuestDir,
 		Addr: guest.Addr{User: l.User, Host: l.ID},
 	}).Init()
 }
 
-// connect brings the started lease l up to its first SSH login: it types the
-// disk password of a LUKS image, finds the address, writes it to the
-// ssh_config and waits for sshd. before are the DHCP leases of the domain
-// before its start: none for a new domain. When the wait for sshd times out,
-// the error ends with the last ssh try: "Permission denied (publickey)." means
-// that the guest answered and refused the lease key.
+// connect brings the started lease l up to its first SSH login, and writes its
+// address to the ssh_config. before are the DHCP leases of the domain before its
+// start: none for a new domain.
 func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string, before []virt.DHCPLease) (err error) {
 	if rec.LUKS {
-		if err := steps.TypeDiskPassword(r.Ctx, e.H, l.Domain, password, r.Sleep, e.Out); err != nil {
+		if _, err := r.OpenDisk(guestboot.Disk{Password: password, TypedHint: guestboot.RefusedPassword(rec.Image)}); err != nil {
 			return err
 		}
 	}
-	if l.Address, err = address(e, r, l.Domain, rec.Systemd, before); err != nil {
+	if l.Address, err = r.WaitAddress(BootTimeout, rec.Systemd, before); err != nil {
 		return err
 	}
 	addr := guest.Addr{User: l.User, Host: l.Address}
@@ -310,20 +313,7 @@ func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string
 		return failure.Wrap(failure.Failed, err, "write %s", l.SSHConfig)
 	}
 	e.printf("Waiting up to %v for SSH at %s", BootTimeout, addr)
-	var said string
-	err = r.PollLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() bool {
-		var stderr bytes.Buffer
-		ok := r.Shell.Run(r.Ctx, r.Addr, "true", nil, io.Discard, &stderr) == nil
-		said = guest.LastLine(stderr.String())
-		return ok
-	})
-	if failure.Is(err, failure.Timeout) && said != "" {
-		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
-	}
-	if rec.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
-		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", rec.Image)
-	}
-	return err
+	return r.WaitLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() (bool, string) { return r.Login(r.Addr) })
 }
 
 // desktopPassword reads the guest password of a desktop lease of rec, an
@@ -408,7 +398,7 @@ func reserve(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) (Lease
 	if err := stillThere(e.Dir.Images(), rec.Name); err != nil {
 		return Lease{}, err
 	}
-	if err := admit(e, tmpl, rec.Pool); err != nil {
+	if err := admit(e, rec, o, tmpl); err != nil {
 		return Lease{}, err
 	}
 	id := newID()
@@ -491,9 +481,11 @@ func stillThere(catalog, name string) error {
 
 // admit refuses a lease of tmpl with no_capacity when the memory committed to
 // domains and the memory of the lease together exceed e.MaxVMMemory, or when
-// pool has less than MinPoolFree free. The caller holds the global lock until
-// the lease domain is defined, so the next admission counts it.
-func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
+// the pool of rec has less than MinPoolFree free. It reports a refusal
+// for memory to e.OnMemoryPressure; what goes wrong there is only a warning.
+// The caller holds the global lock until the lease domain is defined, so the next
+// admission counts it.
+func admit(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) error {
 	need, err := domxml.Memory(tmpl)
 	if err != nil {
 		return failure.Wrap(failure.Failed, err, "the domain definition of the stock image")
@@ -508,37 +500,25 @@ func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 	}
 	held := committed(all)
 	if held > limit || need > limit-held {
+		// No release makes room for a lease larger than the limit, and
+		// nobody waits for one that its caller cancelled.
+		if e.OnMemoryPressure != nil && need <= limit && e.Ctx.Err() == nil {
+			refused := refusedLease{Image: rec.Image, Tier: rec.Tier, MemoryMiB: need >> 20, Owner: o.Owner, Session: o.Session}
+			if err := reportMemoryPressure(e, refused); err != nil {
+				e.printf("warning: on_memory_pressure did not start: %v", err)
+			}
+		}
 		return failure.New(failure.NoCapacity, "no capacity: VMs hold %d MiB of memory, the lease needs %d MiB, and all VMs together get at most %d MiB; werft memory shows each VM; release a lease of yours, lease with less --memory, or wait and try again; only the user changes the limit, max_vm_memory_mib in config.toml",
 			held>>20, need>>20, limit>>20)
 	}
-	info, err := e.H.PoolInfo(pool)
+	info, err := e.H.PoolInfo(rec.Pool)
 	if err != nil {
 		return err
 	}
 	if info.Available < MinPoolFree {
-		return failure.New(failure.NoCapacity, "no capacity: pool %s has %d MiB free, and a lease needs %d MiB", pool, info.Available>>20, MinPoolFree>>20)
+		return failure.New(failure.NoCapacity, "no capacity: pool %s has %d MiB free, and a lease needs %d MiB", rec.Pool, info.Available>>20, MinPoolFree>>20)
 	}
 	return nil
-}
-
-// address is vsock/<cid> when the guest has SSH over AF_VSOCK, else the IPv4
-// DHCP lease of its MAC that the guest took or renewed after before was
-// read: libvirt keeps the leases of an earlier boot. Known limit: a lease or
-// seal keeps trying the address it found first for a guest that takes a
-// second one during boot.
-func address(e Env, r *pipeline.Run, domain string, systemd int, before []virt.DHCPLease) (string, error) {
-	if systemd >= guest.VsockSystemd {
-		return virt.VsockAddress(e.H, domain)
-	}
-	e.printf("Waiting up to %v for a DHCP lease of %s", BootTimeout, domain)
-	var ip string
-	err := r.Poll(BootTimeout, 2*time.Second, "no DHCP lease for "+domain, func() bool {
-		if now, err := virt.DomainLeases(e.H, domain); err == nil {
-			ip = virt.CurrentIP(virt.NewLeases(before, now))
-		}
-		return ip != ""
-	})
-	return ip, err
 }
 
 // abandon releases a lease whose start failed, and keeps the kind of cause.

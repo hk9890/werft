@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/hk9890/werft/internal/state"
@@ -50,5 +51,58 @@ func TestBuildVMRunTakesTheUserKeyFromConfig(t *testing.T) {
 				t.Errorf("ssh_config:\n%s", sshConfig)
 			}
 		})
+	}
+}
+
+// TestStartDetached: the program reads the file it gets as stdin, writes to
+// the log, has a session of its own, and does not get a file that werft
+// inherited.
+func TestStartDetached(t *testing.T) {
+	dir := t.TempDir()
+	fifo, program, input := filepath.Join(dir, "fifo"), filepath.Join(dir, "program"), filepath.Join(dir, "input")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	inherited, err := os.Create(filepath.Join(dir, "inherited"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = inherited.Close() }()
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, inherited.Fd(), syscall.F_SETFD, 0); errno != 0 {
+		t.Fatal(errno)
+	}
+	script := "#!/bin/sh\necho logged\n{ cat; pwd; cut -d' ' -f6 /proc/$$/stat; echo $$; ls -l /proc/$$/fd | grep -c inherited; } > '" + fifo + "'\n"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, []byte("document\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := os.Open(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stdin.Close() }()
+	log, err := os.Create(filepath.Join(dir, "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	if err := startDetached(program, stdin, log); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(fifo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
+	if len(lines) != 5 || lines[0] != "document" || lines[1] != "/" || lines[2] != lines[3] || lines[4] != "0" {
+		t.Errorf("the program wrote %q, want the document, /, its own pid as session, and 0 inherited files", lines)
+	}
+	if logged, _ := os.ReadFile(log.Name()); string(logged) != "logged\n" {
+		t.Errorf("log = %q", logged)
+	}
+	if err := startDetached(filepath.Join(dir, "none"), stdin, log); err == nil {
+		t.Error("a program that does not exist started")
 	}
 }

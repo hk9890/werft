@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/steps"
@@ -33,9 +34,10 @@ func TestPrepareKeysLive(t *testing.T) {
 
 	newRun := func() *pipeline.Run {
 		return (&pipeline.Run{
-			H: h, Shell: guest.OpenSSH{Config: config}, KeyShell: guest.OpenSSH{Config: config, KeyOnly: true},
-			Host: noHost{}, Prompter: noPrompter{}, Out: testWriter{t}, Yes: true,
-			BuildVM: g.Name, Domain: g.Name, User: "root", SSHConfig: config,
+			Session:  guestboot.Session{H: h, Shell: guest.OpenSSH{Config: config}, Out: testWriter{t}, Domain: g.Name},
+			KeyShell: guest.OpenSSH{Config: config, KeyOnly: true},
+			Host:     noHost{}, Prompter: noPrompter{}, Yes: true,
+			BuildVM: g.Name, User: "root", SSHConfig: config,
 			SSHKey: werftKey.Private, UserKey: g.Key.Private, Addr: guest.Addr{User: "root"},
 		}).Init()
 	}

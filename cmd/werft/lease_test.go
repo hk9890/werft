@@ -420,7 +420,7 @@ func stockHost(t *testing.T, limit int) *lifecycleHost {
 // noCapacity runs werft --json args on lh and wants exit 6 with kind
 // no_capacity and every one of want in the message, before the lease makes
 // a volume or a domain.
-func noCapacity(t *testing.T, lh *lifecycleHost, args []string, want ...string) {
+func noCapacity(t *testing.T, lh *lifecycleHost, args []string, want ...string) result {
 	t.Helper()
 	before := len(lh.fake.Calls())
 	r := lh.run(append([]string{"--json"}, args...)...)
@@ -440,6 +440,7 @@ func noCapacity(t *testing.T, lh *lifecycleHost, args []string, want ...string) 
 	}) {
 		t.Errorf("a refused lease made a volume or a domain: %v", calls)
 	}
+	return r
 }
 
 // TestLeaseOverTheLimit: max_vm_memory_mib in config.toml reaches the

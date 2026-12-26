@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -51,7 +52,13 @@ type lifecycleHost struct {
 	// that an earlier run left open.
 	sshAnswersAt int
 	oldViewer    bool
+	// started is each program that startDetached got, with its stdin;
+	// startErr is what the next start returns.
+	started  []startedProgram
+	startErr error
 }
+
+type startedProgram struct{ path, stdin string }
 
 func newLifecycleHost(t *testing.T) *lifecycleHost {
 	t.Helper()
@@ -100,6 +107,14 @@ func (lh *lifecycleHost) run(args ...string) result {
 			lh.keysAtView = append(lh.keysAtView, len(lh.fake.SentKeys(domain)))
 			lh.viewed = append(lh.viewed, domain)
 			return lh.viewErr
+		},
+		startDetached: func(program string, stdin, _ *os.File) error {
+			if lh.startErr != nil {
+				return lh.startErr
+			}
+			doc, err := io.ReadAll(stdin)
+			lh.started = append(lh.started, startedProgram{program, string(doc)})
+			return err
 		},
 		earlierViewer: func(string) bool { return lh.oldViewer },
 		diskOpened: func(context.Context, virt.Hypervisor, string) func() bool {
