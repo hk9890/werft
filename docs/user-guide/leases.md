@@ -37,6 +37,8 @@ werft lease ubuntu-26-04 --owner agent-7                       # label the lease
   must be of that image. Without `--tier`, the lease takes the tier of that version.
 - The owner is `--owner`, else `$WERFT_OWNER`, else `$USER`. It is a label: `werft release <id>`
   does not check it.
+- The session is `--session`, else `$CLAUDE_CODE_SESSION_ID`, which Claude Code sets. It names the
+  agent that has the lease, so another agent can ask that agent for the VM. werft sends no message.
 
 ## Desktop
 
@@ -88,7 +90,7 @@ agent must be unlocked, else the lease fails with `secret_unavailable`.
 ## Lifetime
 
 ```sh
-werft leases                                 # id, owner, image, tier, state, address, expiry
+werft leases                                 # id, owner, image, tier, state, address, expiry, session
 werft extend <id> --for 1h                   # move the expiry by 1h (default 4h)
 werft release --owner agent-7                # release every lease of that owner
 werft reap                                   # release expired leases and orphans now
@@ -115,7 +117,7 @@ Leases run in parallel. `werft lease` fails with `no_capacity` (exit code 6) in 
 - The storage pool has less than 1 GiB free.
 
 `werft memory` shows the memory of the host, the limit, what is free for new leases, and each VM that
-counts for the limit, with the owner and the expiry of a lease. It changes nothing, so an expired
+counts for the limit, with the owner, the expiry and the session of a lease. It changes nothing, so an expired
 lease is in the list until `werft reap` or the next lease command releases it. The list also has the
 leases of other [state directories](configuration.md#where-werft-keeps-state): only a werft run with
 that state directory reaps them.
