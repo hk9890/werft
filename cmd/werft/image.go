@@ -2,8 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -61,9 +59,10 @@ func (c *cli) cmdSeal(args []string) error {
 	if err := image.Writable(dir.Images()); err != nil {
 		return err
 	}
-	werftKey, err := publicWerftKey(dir.SSHKey())
+	// Seal removes this key from the image, which would else keep it.
+	werftKey, err := guest.PublicKey(dir.SSHKey())
 	if err != nil {
-		return err
+		return failure.Wrap(failure.Failed, err, "seal cannot tell which werft key to remove from the image")
 	}
 	var spec secret.Spec
 	if s.LUKS {
@@ -210,29 +209,4 @@ func (c *cli) pruneImages(dir state.Dir, yes bool) error {
 		}
 	})
 	return nil
-}
-
-// publicWerftKey is the type and base64 of the public half of the werft key at
-// path, without the comment; empty when there is no key pair. Seal removes
-// this key from the image, so a pair whose public half it cannot read is an
-// error: the image would keep the key.
-func publicWerftKey(path string) (string, error) {
-	data, err := os.ReadFile(path + ".pub")
-	if errors.Is(err, os.ErrNotExist) {
-		if _, perr := os.Lstat(path); errors.Is(perr, os.ErrNotExist) {
-			return "", nil
-		}
-	}
-	fields := strings.Fields(string(data))
-	if err == nil && len(fields) < 2 {
-		err = errors.New("it holds no key")
-	}
-	if err == nil {
-		_, err = base64.StdEncoding.DecodeString(fields[1])
-	}
-	if err != nil {
-		key := guest.Word(path)
-		return "", failure.Wrap(failure.Failed, err, "cannot read the public werft key %s.pub, and without it the image would keep that key; make it again with ssh-keygen -y -f %s > %s, then seal again", path, key, guest.Word(path+".pub"))
-	}
-	return fields[0] + " " + fields[1], nil
 }

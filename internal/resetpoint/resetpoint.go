@@ -119,6 +119,20 @@ func Revert(h virt.Hypervisor, domain, label string) error {
 	return h.RevertSnapshot(domain, label)
 }
 
+// Definition is the definition of domain that the reset point label holds, and
+// that Revert brings back.
+func Definition(h virt.Hypervisor, domain, label string) (*libvirtxml.Domain, error) {
+	text, err := h.SnapshotXML(domain, label)
+	if err != nil {
+		return nil, err
+	}
+	var snap libvirtxml.DomainSnapshot
+	if err := snap.Unmarshal(text); err != nil || snap.Domain == nil {
+		return nil, failure.New(failure.Failed, "the reset point '%s' of %s holds no domain definition: %v", label, domain, err)
+	}
+	return snap.Domain, nil
+}
+
 // CheckRevert fails unless Revert can restore the domain to label now.
 func CheckRevert(h virt.Hypervisor, domain, label string) error {
 	if err := requireShutOff(h, domain, "a reset"); err != nil {

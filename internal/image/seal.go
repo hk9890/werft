@@ -86,16 +86,12 @@ func Plan(h virt.Hypervisor, buildVM, label string) (*Seal, error) {
 	// The revert replaces the definition of the build VM with the one the
 	// reset point holds, so the checks read that one, its systemd line
 	// included; virsh snapshot-dumpxml shows it.
-	text, err := h.SnapshotXML(buildVM, label)
+	d, err := resetpoint.Definition(h, buildVM, label)
 	if err != nil {
 		return nil, err
 	}
-	var snap libvirtxml.DomainSnapshot
-	if err := snap.Unmarshal(text); err != nil || snap.Domain == nil {
-		return nil, failure.New(failure.Failed, "the reset point '%s' of %s holds no domain definition: %v", label, buildVM, err)
-	}
 	s := &Seal{BuildVM: buildVM, Label: label, Image: img, Tier: tier}
-	if err := s.inspect(h, snap.Domain); err != nil {
+	if err := s.inspect(h, d); err != nil {
 		return nil, err
 	}
 	return s, nil

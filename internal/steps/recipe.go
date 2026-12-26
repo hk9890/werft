@@ -9,11 +9,16 @@ import (
 func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 	var out []pipeline.Entry
 	cloned := false
+	base := ""
 	for _, s := range rec.Steps {
 		e := pipeline.Entry{Name: s.Type, ID: s.ID, Family: s.Family}
 		switch s.Type {
 		case "reset":
-			e.Step = Reset{Label: s.Label}
+			reset := Reset{Label: s.Label}
+			e.Step = reset
+			if s.Family == "" {
+				base = reset.label()
+			}
 		case "boot":
 			e.Step = Boot{}
 		case "viewer":
@@ -51,7 +56,7 @@ func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 		case "poweroff":
 			e.Step = Poweroff{}
 		case "clone":
-			e.Step = Clone{}
+			e.Step = Clone{Base: base}
 			cloned = true
 		case "generalize":
 			e.Step = Generalize{}

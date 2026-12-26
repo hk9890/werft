@@ -135,17 +135,26 @@ func TestProvisionRefusesACloneStartedDuringTheRun(t *testing.T) {
 
 const networkDisk = "<disk type='network' device='disk'><driver name='qemu' type='qcow2'/><source protocol='nbd' name='data'><host name='nas'/></source><target dev='vdb'/></disk></devices>"
 
-func addNetworkDisk(t *testing.T, w *world, domain string) {
+// redefine replaces old with new in the definition of domain.
+func redefine(t *testing.T, w *world, domain, old, new string) {
 	t.Helper()
 	text, err := w.fake.DomainXML(domain, true)
 	must(t, err)
-	_, err = w.fake.DefineDomain(strings.Replace(text, "</devices>", networkDisk, 1))
+	_, err = w.fake.DefineDomain(strings.Replace(text, old, new, 1))
 	must(t, err)
+}
+
+// retakeBase takes provision-base again, with the current definition.
+func retakeBase(t *testing.T, w *world) {
+	t.Helper()
+	must(t, w.fake.DeleteSnapshot(vm, resetpoint.ProvisionBase))
+	must(t, w.fake.CreateSnapshot(vm, resetpoint.ProvisionBase, ""))
 }
 
 func TestProvisionRefusesANetworkDisk(t *testing.T) {
 	w := newWorld(t)
-	addNetworkDisk(t, w, vm)
+	redefine(t, w, vm, "</devices>", networkDisk)
+	retakeBase(t, w)
 	_, err := provision(t, w, true)
 	if !failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "disk vdb of testvm is a network disk") {
 		t.Fatalf("err = %v", err)
@@ -155,12 +164,25 @@ func TestProvisionRefusesANetworkDisk(t *testing.T) {
 	}
 }
 
+// TestProvisionChecksTheDefinitionOfTheResetPoint: the reset drops a disk that
+// the build VM got after its reset point, so the disk stops no run.
+func TestProvisionChecksTheDefinitionOfTheResetPoint(t *testing.T) {
+	w := newWorld(t)
+	redefine(t, w, vm, "</devices>", networkDisk)
+	if _, err := provision(t, w, true); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if text, _ := w.fake.DomainXML("testvm-full", true); text == "" || strings.Contains(text, "vdb") {
+		t.Errorf("the clone holds the disk:\n%s", text)
+	}
+}
+
 // TestProvisionReplacesACloneWithANetworkDisk: an older werft left the
 // network disk of the build VM in the clone.
 func TestProvisionReplacesACloneWithANetworkDisk(t *testing.T) {
 	w := newWorld(t)
 	w.defineClone()
-	addNetworkDisk(t, w, "testvm-full")
+	redefine(t, w, "testvm-full", "</devices>", networkDisk)
 	if _, err := provision(t, w, true); err != nil {
 		t.Fatalf("provision: %v", err)
 	}
@@ -171,11 +193,9 @@ func TestProvisionReplacesACloneWithANetworkDisk(t *testing.T) {
 
 func TestProvisionRefusesAnNVRAMOutsideEveryPool(t *testing.T) {
 	w := newWorld(t)
-	text, err := w.fake.DomainXML(vm, true)
-	must(t, err)
-	_, err = w.fake.DefineDomain(strings.Replace(text, "/var/lib/libvirt/qemu/nvram/", "/elsewhere/", 1))
-	must(t, err)
-	_, err = provision(t, w, true)
+	redefine(t, w, vm, "/var/lib/libvirt/qemu/nvram/", "/elsewhere/")
+	retakeBase(t, w)
+	_, err := provision(t, w, true)
 	if !failure.Is(err, failure.NotFound) || !strings.Contains(err.Error(), "is in no storage pool") {
 		t.Fatalf("err = %v", err)
 	}

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/state"
 )
@@ -125,7 +126,7 @@ func leaseAttempt(ssh, cmd string) (string, error) {
 // werftPublicKey is the public half of the werft key in dir.
 func werftPublicKey(t *testing.T, dir state.Dir) string {
 	t.Helper()
-	key, err := publicWerftKey(dir.SSHKey())
+	key, err := guest.PublicKey(dir.SSHKey())
 	livetest.Must(t, err, "read the werft key")
 	return key
 }
