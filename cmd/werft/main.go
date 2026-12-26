@@ -24,6 +24,7 @@ func main() {
 		shell:         openSSH,
 		host:          hostSystem,
 		openViewer:    openViewer,
+		startDetached: startDetached,
 		earlierViewer: steps.System{}.EarlierViewer,
 		diskOpened:    sshAnswers,
 		sleep:         time.Sleep,

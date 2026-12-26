@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
@@ -254,4 +256,15 @@ func sshAnswers(ctx context.Context, h virt.Hypervisor, domain string) func() bo
 		}
 		return false
 	}
+}
+
+// startDetached starts program in a session of its own, so a signal to werft
+// or its caller does not reach it. It runs in /, because the directory of the
+// caller can be a worktree that goes away.
+func startDetached(program string, stdin, log *os.File) error {
+	c := exec.Command(program)
+	c.Dir = "/"
+	c.Stdin, c.Stdout, c.Stderr = stdin, log, log
+	c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	return c.Start()
 }

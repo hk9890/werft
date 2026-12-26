@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/hk9890/werft/internal/state"
@@ -50,5 +51,49 @@ func TestBuildVMRunTakesTheUserKeyFromConfig(t *testing.T) {
 				t.Errorf("ssh_config:\n%s", sshConfig)
 			}
 		})
+	}
+}
+
+// TestStartDetached: the program reads the file it gets as stdin, writes to
+// the log, and has a session of its own.
+func TestStartDetached(t *testing.T) {
+	dir := t.TempDir()
+	fifo, program, input := filepath.Join(dir, "fifo"), filepath.Join(dir, "program"), filepath.Join(dir, "input")
+	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	script := "#!/bin/sh\necho logged\n{ cat; pwd; cut -d' ' -f6 /proc/$$/stat; echo $$; } > '" + fifo + "'\n"
+	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(input, []byte("document\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stdin, err := os.Open(input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = stdin.Close() }()
+	log, err := os.Create(filepath.Join(dir, "log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = log.Close() }()
+	if err := startDetached(program, stdin, log); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(fifo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
+	if len(lines) != 4 || lines[0] != "document" || lines[1] != "/" || lines[2] != lines[3] {
+		t.Errorf("the program wrote %q, want the document, / and its own pid as session", lines)
+	}
+	if logged, _ := os.ReadFile(log.Name()); string(logged) != "logged\n" {
+		t.Errorf("log = %q", logged)
+	}
+	if err := startDetached(filepath.Join(dir, "none"), stdin, log); err == nil {
+		t.Error("a program that does not exist started")
 	}
 }

@@ -33,6 +33,8 @@ writes no log: its output is stderr only.
   `another werft run works on <name>`. Find the holder with `lsof ~/.local/state/werft/locks/<name>.lock`.
 - `images.toml` exists after the first `seal`; `werft images --json` reads it. `leases/<id>/`
   exists from `werft lease` until the release or the reap of the lease.
+- `memory-pressure.json` is the document of the last start of `on_memory_pressure`, and its time is the
+  time of that start; `logs/memory-pressure.log` is what the program printed.
 - `evidence/` holds the last screen of each lease that did not boot; see
   [Lease boot evidence](#lease-boot-evidence).
 
