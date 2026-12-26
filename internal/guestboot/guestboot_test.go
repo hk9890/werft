@@ -223,6 +223,27 @@ func TestAnswered(t *testing.T) {
 	}
 }
 
+// lateLease is a guest whose sshd is not on vsock, and that takes its lease
+// while the vsock login fails.
+type lateLease struct{ f *virttest.Fake }
+
+func (s lateLease) Run(_ context.Context, addr guest.Addr, _ string, _ io.Reader, _, _ io.Writer) error {
+	if strings.HasPrefix(addr.Host, "vsock/") {
+		s.f.AddDHCPLease("default", virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.0.2.1", Expiry: 10})
+		return errors.New("no sshd")
+	}
+	return nil
+}
+
+func TestDiskOpenedSeesALeaseTakenDuringTheVsockLogin(t *testing.T) {
+	f := running(t, "<vsock model='virtio'><cid auto='yes'/></vsock>")
+	s := session(f)
+	s.Shell = lateLease{f}
+	if !s.DiskOpened("tester", nil)() {
+		t.Error("the probe missed the new lease")
+	}
+}
+
 type sshd struct{ err error }
 
 func (s sshd) Run(_ context.Context, _ guest.Addr, _ string, _ io.Reader, _, stderr io.Writer) error {

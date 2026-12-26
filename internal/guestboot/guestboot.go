@@ -226,17 +226,17 @@ func Answered(ok bool, said string) bool {
 // resumes from a managed save does not renew its lease at once.
 func (s *Session) DiskOpened(user string, before []virt.DHCPLease) func() bool {
 	return func() bool {
-		cid, ips := virt.DomainAddresses(s.H, s.Domain)
+		cid, _ := virt.DomainAddresses(s.H, s.Domain)
 		if cid != "" && Answered(s.Login(guest.Addr{User: user, Host: cid})) {
 			return true
 		}
-		// An error leaves the leases of the networks that did answer.
+		// Read after the vsock login, which takes seconds: the guest can take its
+		// lease meanwhile. An error leaves the networks that did answer.
 		now, _ := virt.DomainLeases(s.H, s.Domain)
 		renewed := virt.NewLeases(before, now)
-		return slices.ContainsFunc(ips, func(ip string) bool {
-			ok, said := s.Login(guest.Addr{User: user, Host: ip})
-			isNew := slices.ContainsFunc(renewed, func(l virt.DHCPLease) bool { return l.IP == ip })
-			return ok || isNew && Answered(ok, said)
+		return slices.ContainsFunc(now, func(l virt.DHCPLease) bool {
+			ok, said := s.Login(guest.Addr{User: user, Host: l.IP})
+			return ok || slices.Contains(renewed, l) && Answered(ok, said)
 		})
 	}
 }
