@@ -53,6 +53,7 @@ func TestDriveArguments(t *testing.T) {
 // id alone, so no name of a build VM reaches one.
 func TestDriveRefusesWhatIsNoLease(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	lh := newLifecycleHost(t)
 	lh.fake.SetState("vm1", virt.StateRunning)
 	for _, args := range [][]string{{"run", "ID", "true"}, {"screenshot", "ID"}, {"click", "ID", "1", "1"}, {"key", "ID", "enter"}, {"type", "ID", "x"}, {"reboot", "ID"}} {
