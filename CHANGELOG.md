@@ -6,6 +6,90 @@ history readable from a checkout with no network.
 Each section is also the text of its release on the
 [GitHub Releases](https://github.com/hk9890/werft/releases) page.
 
+## v0.13.0
+
+- **Action required: `max_vm_memory_mib` in config.toml replaces
+  `memory_budget_mib`.** werft refuses a config.toml that still has the
+  old key. The new key is the memory that all VMs together can have when
+  a lease starts; the old one was the memory to leave free. Set the new
+  key to the memory of the host less your old value, or remove the old
+  key: the default limit stays the memory of the host less 4096 MiB. Make
+  the change after the upgrade, because v0.12.1 refuses the new key.
+- **Action required: a lease without `--memory` gets at most 4096 MiB.**
+  Before, it got the memory of its stock image, such as 8 or 16 GiB. Pass
+  `--memory` for more. A smaller image keeps its size.
+- **Action required: `werft seal <x>-full clean` deletes the build VM
+  `<x>-full` and its reset points after the seal, also with `--yes`.**
+  The stock image holds the same disk; use it with
+  `werft lease <x> --tier full`. For a new seal of the full tier, run
+  `werft provision <x>` first. The VM stays when the seal fails, when
+  you started the VM during the seal, and when the build VM `<x>` does
+  not exist.
+- **Action required: `werft provision` resets the build VM after a run
+  that succeeded.** The build VM goes back to the reset point that the
+  recipe starts from, which frees the disk space of the run. The result
+  is in `<name>-full`. Before, the build VM kept the result too. A run
+  that fails still keeps the state of the build VM.
+- **Action required: `werft snapshot --replace` asks before it deletes a
+  reset point that exists.** Without a terminal, such as in a script, it
+  fails with `needs_confirmation` (exit 5): add `--yes`.
+- **Action required: `werft --json list` gives the number of reset points
+  as `reset_point_count`.** Before, the key was `reset_points`, which
+  is now only the list of names in `werft --json snapshots`.
+- **Action required: `werft migrate` exits 3 (`not_found`) when no
+  storage pool lists the UEFI variables of the VM.** Before, it exited
+  9 (`unsupported`).
+- **Action required: `provision` and `prepare` refuse a symlink in the
+  files that they copy to the VM, and a `checks` directory without its
+  script.** They fail with `usage` before they change anything. Before,
+  the run failed after the reset of the build VM. Name the real file in
+  the recipe.
+- **Action required: `provision` refuses to clone a build VM that has a
+  network disk.** It fails with `unsupported` before any step runs.
+  Before, it left that disk out of the `-full` build VM and said
+  nothing. Remove the disk from the build VM.
+- **werft no longer types the disk password into the login screen of an
+  encrypted VM.** When you open the disk yourself in a viewer window,
+  `lease`, `reboot`, `provision` and `start` see that SSH answers, and
+  type nothing. Before, `lease` and `reboot` never checked that, and
+  `provision` and `start` took a VM that refused the werft key for a
+  locked one. `lease --view` now tells you to type nothing in the window
+  while werft waits for the disk prompt.
+- **`werft seal` removes every werft key from the stock image.** Before,
+  when the public half of the werft key was missing, damaged or of
+  another key, or when the VM had a key of another state directory, the
+  image kept a key and said nothing: each lease of it accepted that key.
+  `seal` now stops when it cannot read the public half, and says how to
+  repair it. To clean an image that you sealed before, seal it again.
+- **`werft memory` shows who uses the memory of the host.** It lists the
+  memory of the host, the limit of all VMs, what is free for new leases,
+  and each VM that counts, with the owner and the expiry of a lease. It
+  changes nothing. `werft guide` tells agents to look at it before a
+  lease and to release a VM as soon as they no longer need it.
+- **A lease records the agent session that took it.** It is `--session`,
+  else `$CLAUDE_CODE_SESSION_ID`. `werft lease`, `leases` and `memory`
+  show it, so another agent can ask the holder for the VM.
+- **werft can start a program of yours when the memory limit refuses a
+  lease.** Name it with `on_memory_pressure` in config.toml. It gets the
+  refused request and the output of `werft --json memory` on stdin, and
+  can ask the agents that hold VMs to release them. werft starts it at
+  most once in 10 minutes and does not wait for it. The lease still fails
+  with `no_capacity`.
+- **`werft reboot` takes `-f` as the short form of `--force`.**
+- **`provision` says why it could not log in.** When the wait for SSH
+  times out, the error ends with the last line of ssh, such as
+  `Permission denied (publickey).`, and it no longer blames the disk
+  password when the VM refused the key. A lease of an encrypted VM that
+  gets no address now names the disk password as a possible cause.
+- **`stop` and `seal` report a libvirt error at once.** Before, they
+  waited 2 minutes and said `timeout`. `stop` of a VM that libvirt
+  forgets when it shuts down now succeeds. Before, it said `timeout` too.
+- **A lease keeps the `dumpCore` setting of its stock image when its
+  memory changes.** Before, `--memory` removed `dumpCore='off'`, so the
+  memory of the VM could go into a core dump of the host.
+- **The name of a `provision` log has the time in UTC.** Before, it had
+  the local time.
+
 ## v0.12.1
 
 - **`werft seal` says why it could not log in.** When the login times
