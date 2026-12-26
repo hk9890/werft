@@ -88,7 +88,8 @@ type Lease struct {
 	// of its name is another lease's.
 	defined bool
 	// state is the state directory of the lease: only a werft run with that
-	// state directory lists, extends and reaps it.
+	// state directory lists, extends and reaps it. werft memory names the
+	// leases of every state directory.
 	state string
 }
 
@@ -477,28 +478,24 @@ func stillThere(catalog, name string) error {
 
 // admit refuses a lease of tmpl with no_capacity when the memory committed to
 // domains and the memory of the lease together exceed e.MaxVMMemory, or when
-// pool has less than MinPoolFree free. The limit is never more than the host
-// has. The caller holds the global lock until the lease domain is defined, so
-// the next admission counts it.
+// pool has less than MinPoolFree free. The caller holds the global lock until
+// the lease domain is defined, so the next admission counts it.
 func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 	need, err := domxml.Memory(tmpl)
 	if err != nil {
 		return failure.Wrap(failure.Failed, err, "the domain definition of the stock image")
 	}
-	total, err := e.H.HostTotalMemory()
+	limit, err := vmLimit(e)
 	if err != nil {
 		return err
 	}
-	held, err := committed(e.H)
+	all, err := holders(e.H)
 	if err != nil {
 		return err
 	}
-	limit := min(e.MaxVMMemory, total)
-	if e.MaxVMMemory == 0 {
-		limit = total - min(HostReserve, total)
-	}
+	held := committed(all)
 	if held > limit || need > limit-held {
-		return failure.New(failure.NoCapacity, "no capacity: VMs hold %d MiB of memory, the lease needs %d MiB, and all VMs together get at most %d MiB; release a lease of yours, lease with less --memory, or wait and try again; only the user changes the limit, max_vm_memory_mib in config.toml",
+		return failure.New(failure.NoCapacity, "no capacity: VMs hold %d MiB of memory, the lease needs %d MiB, and all VMs together get at most %d MiB; werft memory shows each VM; release a lease of yours, lease with less --memory, or wait and try again; only the user changes the limit, max_vm_memory_mib in config.toml",
 			held>>20, need>>20, limit>>20)
 	}
 	info, err := e.H.PoolInfo(pool)
@@ -509,55 +506,6 @@ func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 		return failure.New(failure.NoCapacity, "no capacity: pool %s has %d MiB free, and a lease needs %d MiB", pool, info.Available>>20, MinPoolFree>>20)
 	}
 	return nil
-}
-
-// committed is the configured memory of every domain that is not shut off,
-// and of every lease domain in any state: a lease that is defined but not
-// started yet takes its memory when it starts. The free memory of the host
-// does not count: it changes with the page cache, and a guest that has not
-// touched its memory yet does not lower it. A domain that goes during the
-// count holds nothing.
-func committed(h virt.Hypervisor) (uint64, error) {
-	domains, err := h.Domains()
-	if err != nil {
-		return 0, err
-	}
-	var sum uint64
-	for _, d := range domains {
-		s, err := h.DomainState(d.Name)
-		if failure.Is(err, failure.NotFound) {
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		if s == virt.StateShutOff {
-			_, err := h.DomainMetadata(d.Name, Namespace)
-			if failure.Is(err, failure.NotFound) {
-				continue
-			}
-			if err != nil {
-				return 0, err
-			}
-		}
-		text, err := h.DomainXML(d.Name, true)
-		if failure.Is(err, failure.NotFound) {
-			continue
-		}
-		if err != nil {
-			return 0, err
-		}
-		dom, err := domxml.Parse(text)
-		if err != nil {
-			return 0, failure.Wrap(failure.Failed, err, "the definition of %s", d.Name)
-		}
-		n, err := domxml.Memory(dom)
-		if err != nil {
-			return 0, failure.Wrap(failure.Failed, err, "the memory of %s", d.Name)
-		}
-		sum += n
-	}
-	return sum, nil
 }
 
 // address is vsock/<cid> when the guest has SSH over AF_VSOCK, else the IPv4
