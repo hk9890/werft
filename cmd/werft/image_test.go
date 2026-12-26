@@ -256,7 +256,9 @@ func TestSealQuestionNamesTheDeletion(t *testing.T) {
 	if err := lh.fake.UndefineDomain("vm1", virt.UndefineKeepNVRAM); err != nil {
 		t.Fatal(err)
 	}
-	for name, label := range map[string]string{"vm1": "provision-base", "vm1-full": "clean"} {
+	// vm1 comes first: seal keeps a -full build VM whose build VM does not exist.
+	for _, vm := range [][2]string{{"vm1", "provision-base"}, {"vm1-full", "clean"}} {
+		name, label := vm[0], vm[1]
 		if _, err := lh.fake.DefineDomain(strings.Replace(qcow2, "<name>vm1</name>", "<name>"+name+"</name>", 1)); err != nil {
 			t.Fatal(err)
 		}
