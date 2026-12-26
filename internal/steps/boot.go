@@ -127,14 +127,18 @@ func boot(r *pipeline.Run) error {
 		}
 		return nil
 	}
-	// Only the probe of an encrypted guest needs the leases. Without them it
-	// counts more refusals as an open disk, and werft then types nothing.
-	before, _ := virt.DomainLeases(r.H, r.Domain)
+	encrypted := hasLUKSMarker(r, r.Domain)
+	var before []virt.DHCPLease
+	if encrypted {
+		if before, err = virt.DomainLeases(r.H, r.Domain); err != nil {
+			return err
+		}
+	}
 	if err := r.H.StartDomain(r.Domain); err != nil {
 		return err
 	}
 	r.Printf("%s started (headless, no window)", r.Domain)
-	if !hasLUKSMarker(r, r.Domain) {
+	if !encrypted {
 		return nil
 	}
 	_, err = r.OpenDisk(guestboot.Disk{

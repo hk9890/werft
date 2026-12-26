@@ -66,20 +66,19 @@ func TestBootTypesNothingAtALoginScreen(t *testing.T) {
 	}
 }
 
-// TestBootStartsWithoutTheLeases: a failed read of the DHCP leases leaves no VM
-// off, encrypted or not.
-func TestBootStartsWithoutTheLeases(t *testing.T) {
+// TestBootReadsTheLeasesOfAnEncryptedVMOnly: when the DHCP leases cannot be
+// read, an encrypted VM does not start, because werft could not tell an open disk
+// from a prompt. Any other VM starts.
+func TestBootReadsTheLeasesOfAnEncryptedVMOnly(t *testing.T) {
 	for _, encrypted := range []bool{false, true} {
 		w := newWorld(t)
 		if encrypted {
 			w.omarchy()
 		}
-		w.fake.FailOn("DHCPLeases", failure.New(failure.Failed, "damaged lease file"))
-		if _, err := w.run(bootOnly(), true); err != nil {
-			t.Errorf("encrypted %v: boot: %v", encrypted, err)
-		}
-		if w.index("^StartDomain") < 0 {
-			t.Errorf("encrypted %v: the VM did not start", encrypted)
+		w.h.leasesErr = failure.New(failure.Failed, "network lookup failed")
+		_, err := w.run(bootOnly(), true)
+		if started := w.h.starts > 0; started == encrypted || (err != nil) != encrypted {
+			t.Errorf("encrypted %v: started %v, %v", encrypted, started, err)
 		}
 	}
 }
