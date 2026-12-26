@@ -22,6 +22,7 @@ internal/batch/            one action on several build VMs, one at a time
 internal/steps/            built-in steps and their assembly
 internal/recipe/           recipe TOML load and validation
 internal/guest/            guest port, OpenSSH adapter, embedded guest scripts
+internal/guestboot/        a started guest up to its first SSH login: disk password, address, waits
 internal/console/          boot-console typing: screenshot, key codes
 internal/secret/           secrets from the keyring, pass or a TTY prompt
 internal/hostdev/          host side of USB passthrough

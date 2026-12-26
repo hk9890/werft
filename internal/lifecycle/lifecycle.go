@@ -17,6 +17,7 @@ import (
 	"github.com/hk9890/werft/internal/console"
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/lease"
 	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/steps"
@@ -219,19 +220,12 @@ func Start(e Env, name string) (Started, error) {
 	if password == "" {
 		return s, nil
 	}
-	if e.EarlierViewer != nil && e.EarlierViewer(name) {
-		e.printf("warning: a viewer from an earlier run is open on %s; type nothing in it while werft waits for the disk prompt", name)
-	}
-	err = steps.TypeDiskPasswordUnlessOpen(e.Ctx, e.H, name, password, e.Sleep, e.Out, e.Opened)
-	if errors.Is(err, console.ErrOpened) {
-		e.printf("The disk of %s was opened already, by hand; werft typed nothing", name)
-		s.OpenedByHand = true
-		return s, nil
-	}
+	b := (&guestboot.Session{Ctx: e.Ctx, Sleep: e.Sleep, H: e.H, Out: e.Out, Domain: name}).Init()
+	s.OpenedByHand, err = b.OpenDisk(guestboot.Disk{Password: password, Opened: e.Opened, EarlierViewer: e.EarlierViewer})
 	if err != nil {
 		return s, failure.Wrap(failure.KindOf(err), err, "%s runs; look at its console, and type the disk password there if it asks: %s", name, steps.ViewerCommand(name))
 	}
-	s.Typed = true
+	s.Typed = !s.OpenedByHand
 	return s, nil
 }
 

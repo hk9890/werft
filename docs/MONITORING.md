@@ -85,8 +85,8 @@ When the lease failed by itself, werft saves the screen of the domain before the
 - Get the path from the error: `its last screen is in <path>` (`error.message` under `--json`).
   When the screenshot failed, the error says `no last screen saved:` and why.
 - What the error texts mean, and when no screen is saved: the comments in
-  `internal/lease/evidence.go`. For `the last ssh try said:`, the comment of `connect` in
-  `internal/lease/lease.go`.
+  `internal/lease/evidence.go`. For `the last ssh try said:`, the comment of `WaitLogin` in
+  `internal/guestboot/guestboot.go`.
 - The file name starts with the UTC time. List the screens, newest first:
   `ls -r ~/.local/state/werft/evidence/`.
 - werft keeps only the newest files (`lease.KeepEvidence`). Copy a file elsewhere to keep it.

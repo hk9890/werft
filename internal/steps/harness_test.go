@@ -21,6 +21,7 @@ import (
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/hostdev"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/recipe"
@@ -178,9 +179,9 @@ func (w *world) runWithCancel(entries []pipeline.Entry, cancel *context.CancelFu
 
 func (w *world) newRun(yes bool) *pipeline.Run {
 	return (&pipeline.Run{
-		H: w.h, Shell: w.shell, KeyShell: werftKeyShell{w.shell}, Host: w.host, Secrets: passStore{w}, Prompter: w.term,
-		Out: &w.out, Yes: yes, Sleep: func(time.Duration) {},
-		BuildVM: vm, Domain: vm, User: "tester", GuestDir: "/tmp/werft-provision",
+		Session:  guestboot.Session{H: w.h, Shell: w.shell, Out: &w.out, Sleep: func(time.Duration) {}, Domain: vm},
+		KeyShell: werftKeyShell{w.shell}, Host: w.host, Secrets: passStore{w}, Prompter: w.term, Yes: yes,
+		BuildVM: vm, User: "tester", GuestDir: "/tmp/werft-provision",
 		SSHConfig: "/state/ssh_config", SSHKey: w.key, UserKey: w.userKey, LogPath: "/state/logs/p.log",
 		PasswordSpec: secret.Spec{Pass: "werft/guest-password", Prompt: "Password of tester in the VM testvm, for its sudo"},
 		Addr:         guest.Addr{User: "tester"},

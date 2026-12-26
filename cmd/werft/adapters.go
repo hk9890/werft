@@ -14,6 +14,7 @@ import (
 
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/secret"
@@ -83,16 +84,15 @@ func (c *cli) newBuildVMRun(name string, yes bool, out io.Writer, p pipeline.Pro
 		return fail(failure.Wrap(failure.Failed, err, "write %s", dir.SSHConfig()))
 	}
 	r = (&pipeline.Run{
-		H:         h,
-		Shell:     c.shell(guest.OpenSSH{Config: dir.SSHConfig()}),
+		Session: guestboot.Session{
+			H: h, Shell: c.shell(guest.OpenSSH{Config: dir.SSHConfig()}), Out: out, Domain: name,
+		},
 		KeyShell:  c.shell(guest.OpenSSH{Config: dir.SSHConfig(), KeyOnly: true}),
 		Host:      c.host(u.Username, out),
 		Secrets:   c.secretStore(),
 		Prompter:  p,
-		Out:       out,
 		Yes:       yes,
 		BuildVM:   name,
-		Domain:    name,
 		User:      u.Username,
 		GuestDir:  guestDir,
 		SSHConfig: dir.SSHConfig(),

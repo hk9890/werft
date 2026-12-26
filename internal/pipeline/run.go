@@ -2,15 +2,13 @@ package pipeline
 
 import (
 	"bytes"
-	"context"
-	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/hostdev"
 	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/virt"
@@ -51,30 +49,23 @@ type Host interface {
 
 // Run is the context the steps of one run share.
 type Run struct {
-	Ctx   context.Context
-	H     virt.Hypervisor
-	Shell guest.Shell
+	// Session is the domain the steps act on, the clone after the clone step.
+	// Its Out gets progress and guest output: stderr and the log file.
+	guestboot.Session
 	// KeyShell logs in with the werft key alone; prepare asks it whether the
 	// guest accepts the key.
 	KeyShell guest.Shell
 	Host     Host
 	Secrets  secret.Store
 	Prompter Prompter
-	// Out gets progress and guest output: stderr and the log file.
-	Out io.Writer
 	// Yes answers every question with yes.
-	Yes   bool
-	Sleep func(time.Duration)
-	// Now is the clock that times each try of Poll; nil means time.Now.
-	Now func() time.Time
+	Yes bool
 	// Answers, when set, holds the secrets that the runs of a batch read,
 	// so each is read once for all of them. It stays in memory.
 	Answers map[string]string
 
-	// BuildVM is the domain the run is for; Domain is the one the steps act
-	// on, the clone after the clone step.
+	// BuildVM is the domain the run is for.
 	BuildVM string
-	Domain  string
 	User    string
 	// GuestDir is where upload puts files in the guest.
 	GuestDir  string
@@ -98,8 +89,6 @@ type Run struct {
 	// Family to the one the guest matches, or to "" when it matches none.
 	Families config.Families
 	Family   string
-	// LUKS is set when the domain's disk asks for a password at boot.
-	LUKS bool
 
 	questions  []string
 	specs      map[string]secret.Spec
@@ -115,20 +104,8 @@ func (r *Run) Init() *Run {
 	r.specs = map[string]secret.Spec{}
 	r.validators = map[string][]func(string) error{}
 	r.values = map[string]string{}
-	if r.Ctx == nil {
-		r.Ctx = context.Background()
-	}
-	if r.Sleep == nil {
-		r.Sleep = r.pause
-	}
-	if r.Now == nil {
-		r.Now = time.Now
-	}
+	r.Session.Init()
 	return r
-}
-
-func (r *Run) Printf(format string, args ...any) {
-	_, _ = fmt.Fprintf(r.Out, format+"\n", args...)
 }
 
 // Ask queues a question. Execute asks the queued questions once every check
@@ -187,50 +164,6 @@ func (r *Run) CloseViewer() {
 	if r.viewer != nil {
 		r.viewer()
 		r.viewer = nil
-	}
-}
-
-// pause sleeps for d, and ends early when the run is interrupted.
-func (r *Run) pause(d time.Duration) {
-	t := time.NewTimer(d)
-	defer t.Stop()
-	select {
-	case <-r.Ctx.Done():
-	case <-t.C:
-	}
-}
-
-// Poll calls cond every interval until it is true. It fails with
-// failure.Timeout, "<what> within <timeout>", once the calls and the pauses
-// between them took timeout, and when the run is interrupted. A call that
-// runs when timeout passes still ends.
-func (r *Run) Poll(timeout, interval time.Duration, what string, cond func() bool) error {
-	return r.poll(timeout, func(int) time.Duration { return interval }, what, cond)
-}
-
-// PollLogin is Poll for SSH logins: the pauses between the attempts grow
-// as guest.LoginPause says.
-func (r *Run) PollLogin(timeout time.Duration, what string, cond func() bool) error {
-	return r.poll(timeout, guest.LoginPause, what, cond)
-}
-
-func (r *Run) poll(timeout time.Duration, pause func(attempt int) time.Duration, what string, cond func() bool) error {
-	waited := time.Duration(0)
-	for attempt := 1; ; attempt++ {
-		if err := r.Ctx.Err(); err != nil {
-			return failure.Wrap(failure.Failed, err, "interrupted while waiting: %s", what)
-		}
-		started := r.Now()
-		if cond() {
-			return nil
-		}
-		waited += r.Now().Sub(started)
-		if waited >= timeout {
-			return failure.New(failure.Timeout, "%s within %v", what, timeout)
-		}
-		d := min(pause(attempt), timeout-waited)
-		r.Sleep(d)
-		waited += d
 	}
 }
 
