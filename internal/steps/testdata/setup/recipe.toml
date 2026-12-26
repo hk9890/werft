@@ -1,7 +1,6 @@
-# A copy of the werft provision recipe of the setup repo
-# (tests/werft/recipe.toml), with generic values, the fixture of the
-# step tests. It replays the fresh-machine bootstrap in a build VM, runs the system
-# checks, and keeps the result as <build VM>-full.
+# A full provision recipe with generic values, the fixture of the step tests.
+# It replays a fresh-machine bootstrap in a build VM, runs system checks, and
+# keeps the result as <build VM>-full.
 # Paths are relative to this file; ~/ is the home directory.
 
 # sudo in the guest, and the disk prompt of an encrypted guest, need it.

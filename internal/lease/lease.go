@@ -46,6 +46,10 @@ const (
 	MinDesktopLifetime = 30 * time.Minute
 	// MaxLifetime caps the lifetime at lease time; werft extend adds more.
 	MaxLifetime = 24 * time.Hour
+	// Memory is the most memory a lease without --memory gets, unless its
+	// stock definition cannot be resized (capMemory): the memory of all VMs
+	// is limited, so a lease takes little by default.
+	Memory = 4 << 30
 	// MinMemory is the least memory werft lease --memory gives a VM. It
 	// catches a size given in GiB where MiB is meant.
 	MinMemory = 256 << 20
@@ -57,6 +61,9 @@ const (
 	// MinPoolFree is the free space a pool must have for the overlay of a
 	// new lease, which grows as the guest writes.
 	MinPoolFree = 1 << 30
+	// HostReserve is the host memory that leases leave to the host when
+	// config.toml sets no max_vm_memory_mib.
+	HostReserve = 4 << 30
 )
 
 // Lease is what an agent gets: how to reach the VM, and until when.
@@ -92,9 +99,10 @@ type Env struct {
 	Dir state.Dir
 	// Prefix starts the name of every lease domain.
 	Prefix string
-	// MemoryBudget is the free host memory, in bytes, that a new lease
-	// leaves.
-	MemoryBudget uint64
+	// MaxVMMemory is the memory, in bytes, that all VMs of the host together
+	// can have when a lease starts. 0 means the memory of the host less
+	// HostReserve.
+	MaxVMMemory uint64
 	// Shell logs in with the ssh_config at config.
 	Shell func(config string) guest.Shell
 	// NewKey makes an ed25519 key pair at path.
@@ -121,8 +129,9 @@ type Env struct {
 
 func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, format+"\n", args...) }
 
-// Options are the choices of werft lease. A zero Memory or CPUs keeps the
-// value of the stock definition; a zero Lifetime is Lifetime.
+// Options are the choices of werft lease. A zero Memory is that of the stock
+// definition, capped as capMemory does; a zero CPUs keeps the value of the
+// stock definition; a zero Lifetime is Lifetime.
 type Options struct {
 	Owner string
 	// Memory is the memory of the VM in bytes.
@@ -197,6 +206,9 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	if err != nil {
 		return Lease{}, failure.Wrap(failure.Failed, err, "the domain definition of %s", rec.Name)
 	}
+	if o.Memory == 0 {
+		capMemory(tmpl)
+	}
 	if err := domxml.Resize(tmpl, o.Memory, o.CPUs); err != nil {
 		return Lease{}, failure.Wrap(failure.Unsupported, err, "set the memory or the vCPUs of a lease of %s", rec.Name)
 	}
@@ -249,6 +261,15 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	e.printf("Logging %s in to the desktop of %s", l.User, l.Domain)
 	r.SetSecret(pipeline.GuestPassword, guestPassword)
 	return l, steps.Desktop(r)
+}
+
+// capMemory gives d at most the constant Memory. A d that Resize refuses keeps its size:
+// --memory cannot change it either, so an error would leave no way to lease
+// it.
+func capMemory(d *libvirtxml.Domain) {
+	if n, err := domxml.Memory(d); err == nil && n > Memory {
+		_ = domxml.Resize(d, Memory, 0)
+	}
 }
 
 // desktopFile is there when lease id was made with Desktop: Reboot then waits
@@ -463,11 +484,11 @@ func stillThere(catalog, name string) error {
 	return nil
 }
 
-// admit refuses a lease of tmpl with no_capacity when the host memory, less
-// the memory committed to domains and the memory of the lease, is below the
-// budget, or when pool has less than MinPoolFree free. The caller holds the
-// global lock until the lease domain is defined, so the next admission
-// counts it.
+// admit refuses a lease of tmpl with no_capacity when the memory committed to
+// domains and the memory of the lease together exceed e.MaxVMMemory, or when
+// pool has less than MinPoolFree free. The limit is never more than the host
+// has. The caller holds the global lock until the lease domain is defined, so
+// the next admission counts it.
 func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 	need, err := domxml.Memory(tmpl)
 	if err != nil {
@@ -481,9 +502,13 @@ func admit(e Env, tmpl *libvirtxml.Domain, pool string) error {
 	if err != nil {
 		return err
 	}
-	if held > total || need > total-held || total-held-need < e.MemoryBudget {
-		return failure.New(failure.NoCapacity, "no capacity: the host has %d MiB of memory, domains hold %d MiB, the lease needs %d MiB, and memory_budget_mib in config.toml keeps %d MiB; release a lease, stop a VM, or lower memory_budget_mib",
-			total>>20, held>>20, need>>20, e.MemoryBudget>>20)
+	limit := min(e.MaxVMMemory, total)
+	if e.MaxVMMemory == 0 {
+		limit = total - min(HostReserve, total)
+	}
+	if held > limit || need > limit-held {
+		return failure.New(failure.NoCapacity, "no capacity: VMs hold %d MiB of memory, the lease needs %d MiB, and all VMs together get at most %d MiB; release a lease of yours, lease with less --memory, or wait and try again; only the user changes the limit, max_vm_memory_mib in config.toml",
+			held>>20, need>>20, limit>>20)
 	}
 	info, err := e.H.PoolInfo(pool)
 	if err != nil {

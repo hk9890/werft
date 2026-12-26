@@ -9,7 +9,7 @@ werft does not know is an error.
 
 ```toml
 pool = "werft"                   # storage pool of stock images and leases
-memory_budget_mib = 4096         # host memory that leases leave free
+max_vm_memory_mib = 24576        # memory that all VMs together can have when a lease starts
 recipe = "~/recipes/base.toml"   # the recipe of every build VM that [recipes] does not name
 user_key = "~/.ssh/id_ed25519"   # your own key that prepare puts in build VMs; "" for none
 
@@ -21,10 +21,14 @@ detect = "[ -d /usr/share/omarchy ]"
 session = "Hyprland"
 ```
 
-The values of `pool`, `memory_budget_mib` and `user_key` above are the defaults; `recipe` has none.
+The values of `pool` and `user_key` above are the defaults; `recipe` has none.
 A relative path is relative to the directory of `config.toml`. werft creates the pool in
 `/var/lib/libvirt/images/<pool>/` when it first needs it, and sets libvirt to start it when the
 host boots. When the pool is not active, a werft command that needs it starts it.
+
+`max_vm_memory_mib` limits `werft lease` only: `werft start` and other tools can start a VM above
+it, and that VM then counts for the next lease. Without the key, the limit is the memory of the host
+less 4096 MiB. The limit is never more than the memory of the host.
 
 `user_key` is the private half of your own SSH key. `prepare` adds its `.pub` file to
 `~/.ssh/authorized_keys` in the build VM, so `ssh <vm>` works without werft. When the `.pub` file

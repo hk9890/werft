@@ -4,5 +4,3 @@ The host writes nothing per lease into a disk image. The identity comes in from 
 guest may write its identity to its own lease overlay from a credential.
 
 Rejected: QEMU fw_cfg, because QEMU limits its names to 55 characters.
-
-Rejected: libguestfs, because it writes the identity into the disk image.

@@ -71,7 +71,7 @@ func (c *cli) cmdLease(args []string) error {
 	view := fs.Bool("view", false, "also open a virt-viewer window")
 	desktop := fs.Bool("desktop", false, "log the user in to the desktop and unlock the keyring with the guest password")
 	stock := fs.String("stock", "", "the stock version, such as ubuntu-26-04-plain-20261102 (default the newest)")
-	memory := fs.Uint64("memory", 0, "the memory of the VM in MiB, at least 256 (default that of the stock image)")
+	memory := fs.Uint64("memory", 0, "the memory of the VM in MiB, at least 256 (default that of the stock image, at most 4096)")
 	cpus := fs.Uint("cpus", 0, "the vCPUs of the VM (default those of the stock image)")
 	lifetime := fs.Duration("for", lease.Lifetime, "the lifetime of the lease, from 15m to 24h")
 	images, err := c.idAndFlags(fs, "lease", args, 1, "one image name; werft images lists them")
@@ -116,7 +116,7 @@ func (c *cli) cmdLease(args []string) error {
 	defer stop()
 	env := c.leaseEnv(h, dir)
 	env.Ctx = ctx
-	env.MemoryBudget = cfg.MemoryBudgetMiB << 20
+	env.MaxVMMemory = cfg.MaxVMMemoryMiB << 20
 	env.Families = cfg.Families
 	c.reapFirst(env)
 	if *view {

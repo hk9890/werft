@@ -578,8 +578,8 @@ func (w *world) count(pattern string) int {
 	return n
 }
 
-// setupRecipe loads testdata/setup/recipe.toml, a copy of the recipe of the
-// setup repo with generic values.
+// setupRecipe loads testdata/setup/recipe.toml, a full recipe with
+// generic values.
 func setupRecipe(t *testing.T) *recipe.Recipe {
 	t.Helper()
 	rec, err := recipe.Load(filepath.Join("testdata", "setup", "recipe.toml"), families().Names())
