@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"flag"
 	"fmt"
@@ -68,6 +69,7 @@ func (c *cli) cmdLease(args []string) error {
 	fs := flag.NewFlagSet("lease", flag.ContinueOnError)
 	tier := fs.String("tier", image.Plain, "the tier of the stock image: plain or full; with --stock, the tier of that version")
 	owner := fs.String("owner", "", "the owner werft leases shows (default $WERFT_OWNER, else $USER)")
+	session := fs.String("session", "", "the agent session that werft leases and werft memory show, so another agent can ask it for the VM (default $CLAUDE_CODE_SESSION_ID)")
 	view := fs.Bool("view", false, "also open a virt-viewer window")
 	desktop := fs.Bool("desktop", false, "log the user in to the desktop and unlock the keyring with the guest password")
 	stock := fs.String("stock", "", "the stock version, such as ubuntu-26-04-plain-20261102 (default the newest)")
@@ -126,7 +128,7 @@ func (c *cli) cmdLease(args []string) error {
 			}
 		}
 	}
-	opts := lease.Options{Owner: leaseOwner(*owner), Memory: *memory << 20, CPUs: *cpus, Lifetime: *lifetime, Desktop: *desktop}
+	opts := lease.Options{Owner: leaseOwner(*owner), Session: leaseSession(*session), Memory: *memory << 20, CPUs: *cpus, Lifetime: *lifetime, Desktop: *desktop}
 	if *desktop && !rec.LUKS {
 		if opts.GuestPassword, err = guestPasswordSpec(cfg, rec.Image); err != nil {
 			return err
@@ -157,7 +159,7 @@ func writeLease(w io.Writer, l lease.Lease) {
 	const when = "2006-01-02 15:04"
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	for _, row := range [][2]string{
-		{"lease", l.ID}, {"domain", l.Domain}, {"image", l.Image}, {"tier", l.Tier}, {"stock", l.Stock}, {"owner", l.Owner}, {"state", l.State},
+		{"lease", l.ID}, {"domain", l.Domain}, {"image", l.Image}, {"tier", l.Tier}, {"stock", l.Stock}, {"owner", l.Owner}, {"session", orDash(l.Session)}, {"state", l.State},
 		{"user", l.User}, {"address", l.Address}, {"key", l.Key}, {"ssh_config", l.SSHConfig},
 		{"created", l.Created.Local().Format(when)}, {"expiry", l.Expiry.Local().Format(when)},
 	} {
@@ -177,6 +179,11 @@ func leaseOwner(flag string) string {
 	}
 	return ""
 }
+
+// leaseSession is flag, else the session that Claude Code gives its shell
+// commands. A subagent gets that of its main agent, which another agent can
+// reach.
+func leaseSession(flag string) string { return cmp.Or(flag, os.Getenv("CLAUDE_CODE_SESSION_ID")) }
 
 func (c *cli) cmdRelease(args []string) error {
 	fs := flag.NewFlagSet("release", flag.ContinueOnError)
@@ -260,9 +267,9 @@ func (c *cli) cmdLeases(args []string) error {
 			return
 		}
 		tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-		_, _ = fmt.Fprintln(tw, "ID\tOWNER\tIMAGE\tTIER\tSTATE\tADDRESS\tEXPIRY")
+		_, _ = fmt.Fprintln(tw, "ID\tOWNER\tIMAGE\tTIER\tSTATE\tADDRESS\tEXPIRY\tSESSION")
 		for _, l := range leases {
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.Owner, l.Image, l.Tier, l.State, l.Address, l.Expiry.Local().Format("2006-01-02 15:04"))
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", l.ID, l.Owner, l.Image, l.Tier, l.State, l.Address, l.Expiry.Local().Format("2006-01-02 15:04"), orDash(l.Session))
 		}
 		_ = tw.Flush()
 	})

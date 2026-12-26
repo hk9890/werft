@@ -27,7 +27,7 @@ func TestMemory(t *testing.T) {
 	const expired = "werft-vm-plain-old111"
 	for name, meta := range map[string]string{
 		"build": "",
-		expired: "<metadata><werft:lease xmlns:werft='" + lease.Namespace + "'><werft:owner>agent</werft:owner><werft:created>2026-11-03T05:00:00Z</werft:created><werft:expiry>2026-11-03T09:00:00Z</werft:expiry></werft:lease></metadata>",
+		expired: "<metadata><werft:lease xmlns:werft='" + lease.Namespace + "'><werft:owner>agent</werft:owner><werft:session>s-1</werft:session><werft:created>2026-11-03T05:00:00Z</werft:created><werft:expiry>2026-11-03T09:00:00Z</werft:expiry></werft:lease></metadata>",
 	} {
 		if _, err := lh.fake.DefineDomain("<domain type='kvm'><name>" + name + "</name><memory unit='GiB'>2</memory>" + meta + "</domain>"); err != nil {
 			t.Fatal(err)
@@ -55,7 +55,8 @@ func TestMemory(t *testing.T) {
 	for _, vm := range m.VMs {
 		_, hasID := vm["id"]
 		_, hasExpiry := vm["expiry"]
-		if isLease := vm["domain"] == expired; hasID != isLease || hasExpiry != isLease || vm["memory_mib"] != 2048.0 {
+		isLease := vm["domain"] == expired
+		if hasID != isLease || hasExpiry != isLease || (vm["session"] == "s-1") != isLease || vm["memory_mib"] != 2048.0 {
 			t.Errorf("VM = %v, want 2048 MiB, and an id and an expiry only for the lease", vm)
 		}
 	}
@@ -64,7 +65,7 @@ func TestMemory(t *testing.T) {
 	}
 
 	r = lh.run("memory")
-	for _, want := range []string{"4096 MiB of at most 6144 MiB, 2048 MiB free for new leases", "3072 MiB available", "OWNER", "old111"} {
+	for _, want := range []string{"4096 MiB of at most 6144 MiB, 2048 MiB free for new leases", "3072 MiB available", "OWNER", "old111", "SESSION", "s-1"} {
 		if r.code != 0 || !strings.Contains(r.stdout, want) {
 			t.Errorf("memory text = %+v, want %q", r, want)
 		}

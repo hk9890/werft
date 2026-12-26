@@ -73,7 +73,7 @@ func TestLeaseLive(t *testing.T) {
 	}
 	livetest.Must(t, os.WriteFile(config, cfg, 0o600), "restore config.toml")
 	byOwner := []string{"lease", src.Name, "--owner", "agent-ls-own"}
-	docs := parallelLeases(t, h, prefix, []string{"lease", src.Name, "--tier", "plain", "--owner", "agent-ls"}, []string{"lease", src.Name}, byOwner, byOwner)
+	docs := parallelLeases(t, h, prefix, []string{"lease", src.Name, "--tier", "plain", "--owner", "agent-ls", "--session", "s-ls"}, []string{"lease", src.Name}, byOwner, byOwner)
 	doc, second := docs[0], docs[1]
 	id, _ := doc["id"].(string)
 	name, _ := doc["domain"].(string)
@@ -98,7 +98,7 @@ func TestLeaseLive(t *testing.T) {
 	vms, _ := werftJSON(t, 0, "memory")["vms"].([]any)
 	if !slices.ContainsFunc(vms, func(v any) bool {
 		vm, _ := v.(map[string]any)
-		return vm["domain"] == name && vm["id"] == id && vm["owner"] == "agent-ls" && vm["memory_mib"] == 1024.0
+		return vm["domain"] == name && vm["id"] == id && vm["owner"] == "agent-ls" && vm["session"] == "s-ls" && vm["memory_mib"] == 1024.0
 	}) {
 		t.Errorf("werft memory does not list lease %s with 1024 MiB: %v", id, vms)
 	}

@@ -90,6 +90,7 @@ character. It reads the keyring only when it is unlocked.
 | Variable | Use |
 |---|---|
 | `WERFT_OWNER` | the owner of a lease without `--owner` |
+| `CLAUDE_CODE_SESSION_ID` | the session of a lease without `--session`; Claude Code sets it |
 | `XDG_CONFIG_HOME` | the directory that holds `werft/config.toml` |
 | `XDG_STATE_HOME` | the directory that holds the state directory `werft/` |
 

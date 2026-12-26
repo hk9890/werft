@@ -36,7 +36,7 @@ func TestReadMemoryUse(t *testing.T) {
 	f := world(t)
 	e := env(t, f, &shell{up: true})
 	e.MaxVMMemory = 8 << 30
-	l, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
+	l, err := lease.Start(e, record(), lease.Options{Owner: "agent", Session: "s-1"})
 	must(t, err)
 	startDomain(t, f, "build", "2048")
 	_, err = f.DefineDomain(domainOf("off", "4096", false))
@@ -56,7 +56,7 @@ func TestReadMemoryUse(t *testing.T) {
 	}
 	want := []lease.VMMemory{
 		{Domain: "build", State: "running", MemoryMiB: 2048},
-		{Domain: l.Domain, State: "running", MemoryMiB: 1024, ID: l.ID, Owner: "agent", Created: l.Created, Expiry: l.Expiry},
+		{Domain: l.Domain, State: "running", MemoryMiB: 1024, ID: l.ID, Owner: "agent", Session: "s-1", Created: l.Created, Expiry: l.Expiry},
 		{Domain: "werft-vm-plain-other1", State: "shut off", MemoryMiB: 512, ID: "other1", Owner: "other"},
 	}
 	byDomain := func(a, b lease.VMMemory) int { return strings.Compare(a.Domain, b.Domain) }
