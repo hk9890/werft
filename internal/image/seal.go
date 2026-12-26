@@ -176,24 +176,11 @@ func (s *Seal) inspect(h virt.Hypervisor, d *libvirtxml.Domain) error {
 // onlyDisk is the one writable disk of d, with its pool and volume. A stock
 // image is one disk; a read-only one, such as an installer ISO, stays out.
 func onlyDisk(h virt.Hypervisor, d *libvirtxml.Domain) (domxml.Disk, error) {
-	var out []domxml.Disk
-	for _, disk := range domxml.Disks(d) {
-		if disk.Device == "disk" && !disk.Shared {
-			out = append(out, disk)
-		}
+	disks := domxml.WritableDisks(d)
+	if len(disks) != 1 {
+		return domxml.Disk{}, failure.New(failure.Unsupported, "%s has %d writable disks; a stock image has one", d.Name, len(disks))
 	}
-	if len(out) != 1 {
-		return domxml.Disk{}, failure.New(failure.Unsupported, "%s has %d writable disks; a stock image has one", d.Name, len(out))
-	}
-	disk := out[0]
-	if disk.Pool == "" {
-		pool, vol, err := h.VolumeByPath(disk.Source)
-		if err != nil {
-			return domxml.Disk{}, failure.Wrap(failure.KindOf(err), err, "disk %s is in no storage pool", disk.Source)
-		}
-		disk.Pool, disk.Volume = pool, vol
-	}
-	return disk, nil
+	return virt.LocateDisk(h, d.Name, disks[0])
 }
 
 // Env is what a seal runs with.

@@ -3,8 +3,26 @@ package virt
 import (
 	"path/filepath"
 
+	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 )
+
+// LocateDisk is disk of domain with its pool and volume. It refuses a network
+// disk, which no storage call of werft reaches.
+func LocateDisk(h Hypervisor, domain string, disk domxml.Disk) (domxml.Disk, error) {
+	if !disk.Local() {
+		return domxml.Disk{}, failure.New(failure.Unsupported, "disk %s of %s is a network disk; werft copies only a disk in a storage pool of this host", disk.Target, domain)
+	}
+	if disk.Pool != "" {
+		return disk, nil
+	}
+	pool, vol, err := h.VolumeByPath(disk.Source)
+	if err != nil {
+		return domxml.Disk{}, failure.Wrap(failure.KindOf(err), err, "disk %s is in no storage pool", disk.Source)
+	}
+	disk.Pool, disk.Volume = pool, vol
+	return disk, nil
+}
 
 // EnsurePool makes the directory pool name at path exist, built and active.
 // A pool it defines gets autostart, so libvirt starts it at each host boot:

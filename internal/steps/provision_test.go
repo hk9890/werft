@@ -133,6 +133,42 @@ func TestProvisionRefusesACloneStartedDuringTheRun(t *testing.T) {
 	}
 }
 
+const networkDisk = "<disk type='network' device='disk'><driver name='qemu' type='qcow2'/><source protocol='nbd' name='data'><host name='nas'/></source><target dev='vdb'/></disk></devices>"
+
+func addNetworkDisk(t *testing.T, w *world, domain string) {
+	t.Helper()
+	text, err := w.fake.DomainXML(domain, true)
+	must(t, err)
+	_, err = w.fake.DefineDomain(strings.Replace(text, "</devices>", networkDisk, 1))
+	must(t, err)
+}
+
+func TestProvisionRefusesANetworkDisk(t *testing.T) {
+	w := newWorld(t)
+	addNetworkDisk(t, w, vm)
+	_, err := provision(t, w, true)
+	if !failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "disk vdb of testvm is a network disk") {
+		t.Fatalf("err = %v", err)
+	}
+	if i := w.index("^(RevertSnapshot|StartDomain|DefineDomain)"); i >= 0 {
+		t.Errorf("the run got as far as %q", w.entries()[i])
+	}
+}
+
+// TestProvisionReplacesACloneWithANetworkDisk: an older werft left the
+// network disk of the build VM in the clone.
+func TestProvisionReplacesACloneWithANetworkDisk(t *testing.T) {
+	w := newWorld(t)
+	w.defineClone()
+	addNetworkDisk(t, w, "testvm-full")
+	if _, err := provision(t, w, true); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if text, _ := w.fake.DomainXML("testvm-full", true); strings.Contains(text, "vdb") {
+		t.Error("the old clone is left")
+	}
+}
+
 func TestProvisionRefusesAnNVRAMOutsideEveryPool(t *testing.T) {
 	w := newWorld(t)
 	text, err := w.fake.DomainXML(vm, true)

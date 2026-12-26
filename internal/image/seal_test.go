@@ -132,6 +132,7 @@ func TestPlanRefuses(t *testing.T) {
 		{"running", "vm", "provision-base", buildVM, func(f *virttest.Fake) { f.SetState("vm", virt.StateRunning) }, failure.Conflict},
 		{"no reset point", "vm", "provision-base", buildVM, func(f *virttest.Fake) { must(t, f.DeleteSnapshot("vm", "provision-base")) }, failure.NotFound},
 		{"two writable disks", "vm", "provision-base", secondDisk, nil, failure.Unsupported},
+		{"network disk", "vm", "provision-base", strings.Replace(buildVM, "<disk type='file' device='disk'><driver name='qemu' type='qcow2'/><source file='/img/vm.qcow2'/>", "<disk type='network' device='disk'><driver name='qemu' type='qcow2'/><source protocol='nbd' name='vm'/>", 1), nil, failure.Unsupported},
 		{"no UEFI NVRAM", "vm", "provision-base", bios, nil, failure.Unsupported},
 		{"disk in no pool", "vm", "provision-base", strings.Replace(buildVM, "/img/vm.qcow2", "/elsewhere/vm.qcow2", 1), nil, failure.NotFound},
 		{"NVRAM in no pool", "vm", "provision-base", strings.Replace(buildVM, "/nvram/vm_VARS.qcow2", "/elsewhere/vm_VARS.qcow2", 1), nil, failure.NotFound},

@@ -64,7 +64,7 @@ werft uses the first line of the item or entry.
 | `checks` | `dir` (required), `command` (default `run.sh`) | Copies a host directory into the guest and runs its script with `bash`. A script that fails gives `checks_failed` |
 | `reboot` | | Powers off from inside the guest, boots it again and waits for SSH |
 | `poweroff` | | Powers off from inside the guest |
-| `clone` | | Replaces `<name>-full` with a copy of the shut-off VM; the steps after it act on the copy |
+| `clone` | | Replaces `<name>-full` with a copy of the shut-off VM; the steps after it act on the copy. Fails with `unsupported`, before any step runs, when the VM has a network disk |
 | `generalize` | | Gives the clone its own machine-id, SSH host keys and hostname, and powers it off |
 | `snapshot` | `label` (required) | Takes a reset point |
 | `undo` | `step` (required) | Runs the cleanup of an earlier step now |

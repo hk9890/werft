@@ -5,6 +5,8 @@ package resetpoint
 import (
 	"slices"
 
+	"libvirt.org/go/libvirtxml"
+
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/virt"
@@ -27,12 +29,8 @@ var MinLibvirt = virt.Version{Major: 11, Minor: 4}
 // NVRAM out. A copy of domain, such as its clone, has the same formats, so
 // Guard of domain also guards a copy that is not made yet.
 func Guard(h virt.Hypervisor, domain string) error {
-	v, err := h.LibVersion()
-	if err != nil {
+	if err := checkLibvirt(h); err != nil {
 		return err
-	}
-	if !v.AtLeast(MinLibvirt) {
-		return failure.New(failure.Unsupported, "libvirt %s cannot snapshot the NVRAM; reset points need %s or later", v, MinLibvirt)
 	}
 	text, err := h.DomainXML(domain, true)
 	if err != nil {
@@ -44,14 +42,32 @@ func Guard(h virt.Hypervisor, domain string) error {
 	}
 	// The disks come first: migrate, which the NVRAM refusal names, refuses
 	// them too.
-	for _, disk := range domxml.Disks(d) {
-		if disk.Device == "disk" && !disk.Shared && disk.Format != "qcow2" {
-			return failure.New(failure.Unsupported, "disk %s of %s is %s, not qcow2, and cannot hold a reset point", disk.Target, domain, disk.Format)
-		}
+	if err := checkFormats(d, domain); err != nil {
+		return err
 	}
 	nv, ok := domxml.NVRAMOf(d)
 	if domxml.UEFI(d) && (!ok || nv.Format != "qcow2") {
 		return failure.New(failure.Unsupported, "%s keeps its UEFI variables in raw format, which a reset point leaves out; run werft migrate %s", domain, domain)
+	}
+	return nil
+}
+
+func checkLibvirt(h virt.Hypervisor) error {
+	v, err := h.LibVersion()
+	if err != nil {
+		return err
+	}
+	if !v.AtLeast(MinLibvirt) {
+		return failure.New(failure.Unsupported, "libvirt %s cannot snapshot the NVRAM; reset points need %s or later", v, MinLibvirt)
+	}
+	return nil
+}
+
+func checkFormats(d *libvirtxml.Domain, domain string) error {
+	for _, disk := range domxml.WritableDisks(d) {
+		if disk.Format != "qcow2" {
+			return failure.New(failure.Unsupported, "disk %s of %s is %s, not qcow2, and cannot hold a reset point", disk.Target, domain, disk.Format)
+		}
 	}
 	return nil
 }
