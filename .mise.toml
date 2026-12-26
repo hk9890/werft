@@ -94,10 +94,13 @@ run = "gotestsum --format pkgname-and-test-fails -- -race ./..."
 CGO_ENABLED = "1"
 
 [tasks."test:live"]
-description = "Live tests against qemu:///system (docs/TESTING.md)"
+description = "Live tests against qemu:///system, one run at a time (docs/TESTING.md). Usage: mise run test:live -- -run <TestName>"
 # testname prints each test with PASS or SKIP: a run where every live test skips
 # is green, and only this list shows it.
-run = "gotestsum --format testname -- -race -count=1 -tags=live -timeout 25m ./..."
+# The lock: two runs on one host use the same domain names, and each removes the
+# domains of the other. The wait is outside go test, so -timeout does not count it.
+# Single line so mise appends your args to gotestsum.
+run = 'mkdir -p ~/.cache/werft && { flock -n ~/.cache/werft/live-test.lock true || echo "test:live: another live test run works on this host; waiting for its end" >&2; } && flock ~/.cache/werft/live-test.lock gotestsum --format testname -- -race -count=1 -tags=live -timeout 25m ./...'
 [tasks."test:live".env]
 CGO_ENABLED = "1"
 

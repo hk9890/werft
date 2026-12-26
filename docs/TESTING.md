@@ -7,13 +7,16 @@
 | Unit | `*_test.go` next to source | `mise run test` | yes |
 | Live | `*_live_test.go`, build tag `live` | `mise run test:live` | no: GitHub runners have no KVM |
 
-Run one live test alone, with the flags of `mise run test:live`:
+Run one test alone:
 
 ```sh
-CGO_ENABLED=1 go test -race -count=1 -tags=live -timeout 25m -run <TestName> ./cmd/werft
+mise run test:live -- -run '^<TestName>$'                         # a live test
+CGO_ENABLED=1 go test -race -run '^<TestName>$' ./cmd/werft       # a unit test
 ```
 
-For a unit test, leave out `-tags=live` and `-timeout`.
+Start a live test only through `mise run test:live`. Two live runs on one host use the same domain
+names and remove each other's domains, so the task takes a lock: a second run says that it waits,
+and starts when the first one ends. A plain `go test -tags=live` takes no lock.
 
 Both layers run with the race detector, which needs a C compiler (`gcc`) on the host.
 
