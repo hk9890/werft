@@ -32,8 +32,8 @@ says, then check the build:
 The host is the user's workstation. Its build VMs are every domain not named `werft-test-*` (see
 `werft list`), and they are the user's work.
 
-- Run `list`, `snapshots`, `images` without `--prune`, `guide`, `completion`, `help` and `version` at
-  any time. They change nothing.
+- Run `list`, `memory`, `snapshots`, `images` without `--prune`, `guide`, `completion`, `help` and
+  `version` at any time. They change nothing.
 - `lease`, `leases`, `extend`, `release`, `reap` and `images --prune` first release the expired
   leases and the orphans of the state directory they run with (`Reap` in
   `internal/lease/reap.go`). With your real state directory they can release a lease of another

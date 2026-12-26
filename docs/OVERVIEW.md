@@ -15,7 +15,7 @@ internal/domxml/           read, build and edit domain XML (libvirtxml)
 internal/lifecycle/        list, start, stop
 internal/resetpoint/       snapshot, snapshots, reset, migrate, raw-NVRAM guard
 internal/image/            seal and the stock image records (images.toml)
-internal/lease/            lease, use, reboot, release, extend, reap
+internal/lease/            lease, use, reboot, release, extend, reap, memory use
 internal/drive/            screenshot, keys and pointer of a lease, from the host
 internal/pipeline/         step runner for prepare and provision
 internal/batch/            one action on several build VMs, one at a time

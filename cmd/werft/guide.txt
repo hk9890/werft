@@ -5,10 +5,13 @@ it, then give it back. Release destroys the VM; nothing you do in it reaches
 the stock image or the host.
 
 Rules:
-- Release every lease when you are done, also after a failure.
-- Use only werft images, lease, leases, run, screenshot, click, key, type,
-  reboot, extend, release, reap, guide and help. Never run werft start, stop, reset, snapshot, seal, provision,
-  prepare or migrate: they change the user's build VMs.
+- Release every lease when you are done, also after a failure. All VMs of the
+  host share one memory limit, and other agents wait for that memory: release
+  a VM as soon as you no longer need it, not at the end of your session.
+- Use only werft images, memory, lease, leases, run, screenshot, click, key,
+  type, reboot, extend, release, reap, guide and help. Never run werft start,
+  stop, reset, snapshot, seal, provision, prepare or migrate: they change the
+  user's build VMs.
 - Use werft images only to list the stock versions. Never run
   werft images --prune: it deletes the user's old stock versions.
 - Never touch a VM that is not your lease. The one exception is reap: it
@@ -31,6 +34,25 @@ Rules:
   user's GPG agent unlocked.
 
 2. Lease a VM
+
+  Look at the memory first. An expired lease uses memory until a reap
+  releases it, so run both:
+
+    werft --json reap
+    werft --json memory
+
+  "free_mib" is what new leases can take. "host" has the memory of the whole
+  host: when its "available_mib" is less than your lease takes, the host is
+  short of memory, also when "free_mib" is enough. In both cases, release a
+  lease of yours that you no longer need, take less memory, or wait some
+  minutes and run both again.
+
+  "vms" has each VM that uses the memory, with its "domain", "state" and
+  "memory_mib", and for a lease its "id", "owner", "created" and "expiry".
+  Never release the lease of another agent to get its memory. An expired
+  lease that is still there after the reap belongs to another state directory.
+
+  Then lease the VM:
 
     werft --json lease ubuntu-26-04 --tier plain --owner <your-name>
 
@@ -242,7 +264,8 @@ Exit codes:
                           not run, or a name exists
   5   needs_confirmation  the command needs --yes; agent commands never do
   6   no_capacity         the VMs use the memory that the user gives them, or
-                          the disk is full; release a lease of yours, take
+                          the disk is full; werft --json memory shows who
+                          has the memory; release a lease of yours, take
                           less --memory, or wait and try again; never change
                           the limit yourself
   7   timeout             no SSH, no address or no libvirt answer in time;
