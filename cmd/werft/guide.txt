@@ -240,8 +240,10 @@ Exit codes:
   4   conflict            a VM is in the wrong state, such as a lease that does
                           not run, or a name exists
   5   needs_confirmation  the command needs --yes; agent commands never do
-  6   no_capacity         not enough host memory or disk for a new lease;
-                          release a lease of yours, or wait and try again
+  6   no_capacity         the VMs use the memory that the user gives them, or
+                          the disk is full; release a lease of yours, take
+                          less --memory, or wait and try again; never change
+                          the limit yourself
   7   timeout             no SSH, no address or no libvirt answer in time;
                           after a lease, follow "A lease that fails" above;
                           after a release, run the release again;

@@ -130,7 +130,7 @@ func (c *cli) cmdLease(args []string) error {
 	defer stop()
 	env := c.leaseEnv(h, dir)
 	env.Ctx = ctx
-	env.MemoryBudget = cfg.MemoryBudgetMiB << 20
+	env.MaxVMMemory = cfg.MaxVMMemoryMiB << 20
 	env.Families = cfg.Families
 	c.reapFirst(env)
 	if *view {

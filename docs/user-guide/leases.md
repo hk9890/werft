@@ -109,8 +109,9 @@ werft reap                                   # release expired leases and orphan
 
 Leases run in parallel. `werft lease` fails with `no_capacity` (exit code 6) in two cases:
 
-- The host memory, less the memory of the running VMs, of every lease and of the new lease, is
-  below [`memory_budget_mib`](configuration.md#configtoml).
+- The memory of the running VMs, of every lease and of the new lease together is more than
+  [`max_vm_memory_mib`](configuration.md#configtoml). A VM counts with its full configured memory,
+  also when another tool started it.
 - The storage pool has less than 1 GiB free.
 
 ## Access and trust
