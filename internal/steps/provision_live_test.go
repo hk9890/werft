@@ -14,6 +14,7 @@ import (
 
 	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/hostdev"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/pipeline"
@@ -105,9 +106,9 @@ func TestProvisionLive(t *testing.T) {
 	livetest.Must(t, guest.WriteConfig(sshConfig, g.Key.Private), "write ssh_config")
 	var out bytes.Buffer
 	r := (&pipeline.Run{
-		H: h, Shell: guest.OpenSSH{Config: sshConfig}, Host: noHost{}, Prompter: noPrompter{},
-		Out: io.MultiWriter(&out, testWriter{t}), Yes: true,
-		BuildVM: g.Name, Domain: g.Name, User: "root", GuestDir: "/tmp/werft-provision",
+		Session: guestboot.Session{H: h, Shell: guest.OpenSSH{Config: sshConfig}, Out: io.MultiWriter(&out, testWriter{t}), Domain: g.Name},
+		Host:    noHost{}, Prompter: noPrompter{}, Yes: true,
+		BuildVM: g.Name, User: "root", GuestDir: "/tmp/werft-provision",
 		SSHConfig: sshConfig, Addr: guest.Addr{User: "root"},
 	}).Init()
 	if err := pipeline.Execute(r, steps.FromRecipe(rec)); err != nil {
@@ -150,8 +151,9 @@ func TestProvisionLive(t *testing.T) {
 	// A second provision replaces the clone. Its NVRAM copy takes the name
 	// of the old one, which the pool must not hold any more.
 	again := (&pipeline.Run{
-		H: h, Shell: r.Shell, Host: noHost{}, Prompter: noPrompter{}, Out: testWriter{t}, Yes: true,
-		BuildVM: g.Name, Domain: g.Name, User: "root", SSHConfig: sshConfig,
+		Session: guestboot.Session{H: h, Shell: r.Shell, Out: testWriter{t}, Domain: g.Name},
+		Host:    noHost{}, Prompter: noPrompter{}, Yes: true,
+		BuildVM: g.Name, User: "root", SSHConfig: sshConfig,
 	}).Init()
 	if err := pipeline.Execute(again, []pipeline.Entry{{Name: "clone", Step: steps.Clone{}}}); err != nil {
 		t.Fatalf("replace %s: %v", clone, err)

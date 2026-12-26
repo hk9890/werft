@@ -3,7 +3,6 @@
 package lease
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
@@ -26,6 +25,7 @@ import (
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/image"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/secret"
@@ -258,25 +258,22 @@ func desktopFile(e Env, id string) string { return filepath.Join(e.Dir.Lease(id)
 // guestRun is a run of steps in the guest of l, a lease of rec.
 func guestRun(e Env, l Lease, rec image.Record) *pipeline.Run {
 	return (&pipeline.Run{
-		Ctx: e.Ctx, Sleep: e.Sleep, H: e.H, Shell: e.Shell(l.SSHConfig), Out: e.Out,
-		Domain: l.Domain, User: l.User, Families: e.Families, Family: rec.Family, GuestDir: e.GuestDir,
+		Session: guestboot.Session{Ctx: e.Ctx, Sleep: e.Sleep, H: e.H, Shell: e.Shell(l.SSHConfig), Out: e.Out, Domain: l.Domain},
+		User:    l.User, Families: e.Families, Family: rec.Family, GuestDir: e.GuestDir,
 		Addr: guest.Addr{User: l.User, Host: l.ID},
 	}).Init()
 }
 
-// connect brings the started lease l up to its first SSH login: it types the
-// disk password of a LUKS image, finds the address, writes it to the
-// ssh_config and waits for sshd. before are the DHCP leases of the domain
-// before its start: none for a new domain. When the wait for sshd times out,
-// the error ends with the last ssh try: "Permission denied (publickey)." means
-// that the guest answered and refused the lease key.
+// connect brings the started lease l up to its first SSH login, and writes its
+// address to the ssh_config. before are the DHCP leases of the domain before its
+// start: none for a new domain.
 func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string, before []virt.DHCPLease) (err error) {
 	if rec.LUKS {
-		if err := steps.TypeDiskPassword(r.Ctx, e.H, l.Domain, password, r.Sleep, e.Out); err != nil {
+		if _, err := r.OpenDisk(guestboot.Disk{Password: password, TypedHint: guestboot.RefusedPassword(rec.Image)}); err != nil {
 			return err
 		}
 	}
-	if l.Address, err = address(e, r, l.Domain, rec.Systemd, before); err != nil {
+	if l.Address, err = r.WaitAddress(BootTimeout, rec.Systemd, before); err != nil {
 		return err
 	}
 	addr := guest.Addr{User: l.User, Host: l.Address}
@@ -284,20 +281,7 @@ func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string
 		return failure.Wrap(failure.Failed, err, "write %s", l.SSHConfig)
 	}
 	e.printf("Waiting up to %v for SSH at %s", BootTimeout, addr)
-	var said string
-	err = r.PollLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() bool {
-		var stderr bytes.Buffer
-		ok := r.Shell.Run(r.Ctx, r.Addr, "true", nil, io.Discard, &stderr) == nil
-		said = guest.LastLine(stderr.String())
-		return ok
-	})
-	if failure.Is(err, failure.Timeout) && said != "" {
-		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
-	}
-	if rec.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
-		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", rec.Image)
-	}
-	return err
+	return r.WaitLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() (bool, string) { return r.Login(r.Addr) })
 }
 
 // desktopPassword reads the guest password of a desktop lease of rec, an
@@ -542,26 +526,6 @@ func committed(h virt.Hypervisor) (uint64, error) {
 		sum += n
 	}
 	return sum, nil
-}
-
-// address is vsock/<cid> when the guest has SSH over AF_VSOCK, else the IPv4
-// DHCP lease of its MAC that the guest took or renewed after before was
-// read: libvirt keeps the leases of an earlier boot. Known limit: a lease or
-// seal keeps trying the address it found first for a guest that takes a
-// second one during boot.
-func address(e Env, r *pipeline.Run, domain string, systemd int, before []virt.DHCPLease) (string, error) {
-	if systemd >= guest.VsockSystemd {
-		return virt.VsockAddress(e.H, domain)
-	}
-	e.printf("Waiting up to %v for a DHCP lease of %s", BootTimeout, domain)
-	var ip string
-	err := r.Poll(BootTimeout, 2*time.Second, "no DHCP lease for "+domain, func() bool {
-		if now, err := virt.DomainLeases(e.H, domain); err == nil {
-			ip = virt.CurrentIP(virt.NewLeases(before, now))
-		}
-		return ip != ""
-	})
-	return ip, err
 }
 
 // abandon releases a lease whose start failed, and keeps the kind of cause.

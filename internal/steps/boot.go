@@ -4,8 +4,6 @@ package steps
 
 import (
 	"bytes"
-	"context"
-	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/virt"
@@ -123,7 +122,6 @@ func boot(r *pipeline.Run) error {
 		return err
 	}
 	if running {
-		r.LUKS = false
 		if hasLUKSMarker(r, r.Domain) {
 			r.Printf("%s runs already, so werft types no disk password; if its console asks for it, type it there: %s", r.Domain, ViewerCommand(r.Domain))
 		}
@@ -133,55 +131,22 @@ func boot(r *pipeline.Run) error {
 		return err
 	}
 	r.Printf("%s started (headless, no window)", r.Domain)
-	r.LUKS = hasLUKSMarker(r, r.Domain)
-	if !r.LUKS {
+	if !hasLUKSMarker(r, r.Domain) {
 		return nil
 	}
-	if r.Host.EarlierViewer(r.Domain) {
-		r.Printf("warning: a viewer from an earlier run is open on %s; type nothing in it while werft waits for the disk prompt", r.Domain)
-	}
-	err = TypeDiskPasswordUnlessOpen(r.Ctx, r.H, r.Domain, r.Secret(pipeline.GuestPassword), r.Sleep, r.Out, func() bool { return r.Reach("true") })
-	switch {
-	case errors.Is(err, console.ErrOpened):
-		r.LUKS = false
-		r.Printf("The disk of %s was opened already, by hand; werft typed nothing", r.Domain)
-		return nil
-	case failure.Is(err, failure.Timeout):
+	_, err = r.OpenDisk(guestboot.Disk{
+		Password:      r.Secret(pipeline.GuestPassword),
+		TypedHint:     fmt.Sprintf("look at its console (%s): an empty disk password prompt means the password went to a screen before the prompt; a prompt again after a 'wrong' or 'No key available' line means the disk refused it; nothing types it twice", ViewerCommand(r.Domain)),
+		Opened:        func() bool { return r.Reach("true") },
+		EarlierViewer: r.Host.EarlierViewer,
+	})
+	if failure.Is(err, failure.Timeout) {
 		if _, serr := r.Running(); serr != nil {
 			return failure.Wrap(failure.KindOf(serr), serr, "waiting for the disk prompt")
 		}
 		return failure.Wrap(failure.Timeout, err, "look at its console: %s; if the console shows a desktop, the disk was opened by hand; close the old viewer windows and run again", ViewerCommand(r.Domain))
 	}
 	return err
-}
-
-// TypeDiskPassword waits for the disk password prompt at the console of the
-// started domain and types password once: keys sent before the prompt are
-// lost, and cryptsetup allows few tries. Seal and lease use it too. out
-// gets progress, never the password. The error names no viewer: seal and
-// lease remove the domain after a failure.
-func TypeDiskPassword(ctx context.Context, h virt.Hypervisor, domain, password string, sleep func(time.Duration), out io.Writer) error {
-	return TypeDiskPasswordUnlessOpen(ctx, h, domain, password, sleep, out, nil)
-}
-
-// TypeDiskPasswordUnlessOpen is TypeDiskPassword that also asks opened, when
-// set, whether the disk is open already, and then types nothing and returns
-// console.ErrOpened. The boot step and werft start use it: a person can have
-// opened the disk in a viewer window.
-func TypeDiskPasswordUnlessOpen(ctx context.Context, h virt.Hypervisor, domain, password string, sleep func(time.Duration), out io.Writer, opened func() bool) error {
-	_, _ = fmt.Fprintf(out, "Waiting for the disk password prompt of %s\n", domain)
-	p := console.DefaultPrompt
-	p.Sleep = sleep
-	p.Opened = opened
-	if err := console.WaitForPrompt(ctx, h, domain, p); err != nil {
-		return err
-	}
-	// The wait asks opened only now and then: ask once more before typing.
-	if opened != nil && opened() {
-		return console.ErrOpened
-	}
-	_, _ = fmt.Fprintf(out, "Typing the disk password of %s at its console\n", domain)
-	return console.Type(h, domain, password)
 }
 
 // WaitSSH waits until sshd in the guest answers and sets the address.
@@ -191,26 +156,12 @@ func (WaitSSH) Check(*pipeline.Run) error { return nil }
 
 func (WaitSSH) Run(r *pipeline.Run) error { return waitSSH(r) }
 
-// waitSSH ends a timeout with the last ssh try: "Permission denied
-// (publickey)." means that the guest answered and refused the werft key, so
-// its disk is open.
 func waitSSH(r *pipeline.Run) error {
-	var said string
-	err := r.PollLogin(sshTimeout, "no SSH answer from "+r.Domain, func() bool {
-		var ok bool
-		ok, said = r.TryReach("true")
-		return ok
-	})
-	if failure.Is(err, failure.Timeout) && said != "" {
-		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
+	if err := r.WaitLogin(sshTimeout, "no SSH answer from "+r.Domain, func() (bool, string) { return r.TryReach("true") }); err != nil {
+		return err
 	}
-	if r.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
-		return failure.Wrap(failure.Timeout, err, "look at its console (%s): an empty disk password prompt means the password went to a screen before the prompt; a prompt again after a 'wrong' or 'No key available' line means the disk refused it; nothing types it twice", ViewerCommand(r.Domain))
-	}
-	if err == nil {
-		r.Printf("SSH answers in %s at %s", r.Domain, r.Addr.Host)
-	}
-	return err
+	r.Printf("SSH answers in %s at %s", r.Domain, r.Addr.Host)
+	return nil
 }
 
 // Poweroff powers the guest off from inside. ACPI goes through the desktop

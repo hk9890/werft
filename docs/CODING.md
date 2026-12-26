@@ -49,6 +49,8 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   dropped connection, use `guest.Holds(r.Shell.Run(...))` (model: `Autologin.Run` in
   `internal/steps/guest.go`); `r.Probe` gives false for both. Pass a secret on stdin with `guest.Line`, never as an
   argument.
+- **Guest boot**: after a start, open the disk, find the address and wait for the login with
+  `guestboot.Session` (`internal/guestboot/guestboot.go`). `pipeline.Run` embeds it.
 - **Errors**: create them with `failure.New` or `failure.Wrap` and a `failure.Kind`. `exitCodes`
   in `cmd/werft/cli.go` maps the kind to the exit code. A new kind needs an entry there and a row
   in the exit codes of `cmd/werft/guide.txt`.
