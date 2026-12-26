@@ -51,6 +51,8 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   argument.
 - **Guest boot**: after a start, open the disk, find the address and wait for the login with
   `guestboot.Session` (`internal/guestboot/guestboot.go`). `pipeline.Run` embeds it.
+  Exception: `lifecycle.WaitAddress` and `PrepareBoot` wait for a new DHCP lease also on a VM with a
+  vsock CID, because the lease shows that the guest is up.
 - **Errors**: create them with `failure.New` or `failure.Wrap` and a `failure.Kind`. `exitCodes`
   in `cmd/werft/cli.go` maps the kind to the exit code. A new kind needs an entry there and a row
   in the exit codes of `cmd/werft/guide.txt`.

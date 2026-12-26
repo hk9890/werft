@@ -109,15 +109,15 @@ func TestWaitLoginExplainsATimeout(t *testing.T) {
 	}
 }
 
-// TestALoginClearsTheHint: a guest that let someone in has an open disk, so a
-// timeout after a later start of a run blames no password.
-func TestALoginClearsTheHint(t *testing.T) {
+// TestTheHintStaysAfterALogin: a guest that reboots by itself waits at its disk
+// prompt again, and nothing types there.
+func TestTheHintStaysAfterALogin(t *testing.T) {
 	s := opened(t, running(t, ""))
 	if err := s.WaitLogin(time.Minute, "no SSH", func() (bool, string) { return true, "" }); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.WaitLogin(time.Minute, "no SSH", refuse("")); err == nil || strings.Contains(err.Error(), hint) {
-		t.Errorf("WaitLogin = %v, want a timeout without the hint", err)
+	if err := s.WaitLogin(time.Minute, "no SSH", refuse("")); err == nil || !strings.Contains(err.Error(), hint) {
+		t.Errorf("WaitLogin = %v, want the hint", err)
 	}
 }
 

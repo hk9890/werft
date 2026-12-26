@@ -117,6 +117,7 @@ func (Boot) Check(r *pipeline.Run) error {
 func (Boot) Run(r *pipeline.Run) error { return boot(r) }
 
 func boot(r *pipeline.Run) error {
+	r.TypedHint = ""
 	running, err := r.Running()
 	if err != nil {
 		return err

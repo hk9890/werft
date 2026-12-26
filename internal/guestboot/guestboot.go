@@ -31,8 +31,10 @@ type Session struct {
 	Now    func() time.Time
 	Domain string
 
-	// typedHint is Disk.TypedHint from the typed password to the first login.
-	typedHint string
+	// TypedHint is Disk.TypedHint once OpenDisk typed the password. It stays
+	// after a login, because a guest that reboots locks its disk again. Clear it
+	// when a new start brings no typed password.
+	TypedHint string
 }
 
 // Init fills in what the caller left out.
@@ -111,8 +113,9 @@ type Disk struct {
 	EarlierViewer func(domain string) bool
 }
 
-// RefusedPassword is the TypedHint of a domain that is removed after a failure,
-// so it names no console. of is what has the password.
+// RefusedPassword is the TypedHint of seal and lease. It names no console: they
+// remove a domain that failed its first boot, and only a lease that fails to
+// reboot stays. of is what has the password.
 func RefusedPassword(of string) string {
 	return "the disk can have refused the typed password, and nothing types it twice; check the disk password of " + of
 }
@@ -120,10 +123,10 @@ func RefusedPassword(of string) string {
 // OpenDisk waits for the disk password prompt at the console of the started
 // domain and types the password once: keys sent before the prompt are lost, and
 // cryptsetup allows few tries. byHand is set when the disk was open already and
-// OpenDisk typed nothing. The error names no viewer: seal and lease remove the
-// domain after a failure.
+// OpenDisk typed nothing. The error names no viewer: a caller whose domain stays
+// after a failure adds it.
 func (s *Session) OpenDisk(d Disk) (byHand bool, err error) {
-	s.typedHint = ""
+	s.TypedHint = ""
 	if d.EarlierViewer != nil && d.EarlierViewer(s.Domain) {
 		s.Printf("warning: a viewer from an earlier run is open on %s; type nothing in it while werft waits for the disk prompt", s.Domain)
 	}
@@ -140,7 +143,7 @@ func (s *Session) OpenDisk(d Disk) (byHand bool, err error) {
 		return false, err
 	}
 	s.Printf("Typing the disk password of %s at its console", s.Domain)
-	s.typedHint = d.TypedHint
+	s.TypedHint = d.TypedHint
 	return false, console.Type(s.H, s.Domain, d.Password)
 }
 
@@ -174,9 +177,6 @@ func (s *Session) WaitLogin(timeout time.Duration, what string, try func() (ok b
 		ok, said = try()
 		return ok
 	})
-	if err == nil {
-		s.typedHint = ""
-	}
 	return s.explain(err, said)
 }
 
@@ -189,8 +189,8 @@ func (s *Session) explain(err error, said string) error {
 	if said != "" {
 		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
 	}
-	if s.typedHint != "" && !strings.Contains(said, "Permission denied") {
-		err = failure.Wrap(failure.Timeout, err, "%s", s.typedHint)
+	if s.TypedHint != "" && !strings.Contains(said, "Permission denied") {
+		err = failure.Wrap(failure.Timeout, err, "%s", s.TypedHint)
 	}
 	return err
 }
