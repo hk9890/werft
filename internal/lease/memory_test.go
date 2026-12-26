@@ -1,6 +1,7 @@
 package lease_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -110,6 +111,30 @@ func TestReadMemoryUseFails(t *testing.T) {
 	} {
 		if m, err := lease.ReadMemoryUse(env(t, world(t), &shell{}), path); !failure.Is(err, failure.Failed) {
 			t.Errorf("%s: ReadMemoryUse = %+v, %v; want kind failed", name, m, err)
+		}
+	}
+}
+
+// TestCancelledLeaseReportsNoMemoryPressure: nobody waits for a lease whose
+// caller cancelled it, so its refusal starts no program. Control: the same
+// refusal without the cancel starts it.
+func TestCancelledLeaseReportsNoMemoryPressure(t *testing.T) {
+	f := world(t)
+	startDomain(t, f, "build", "1024")
+	e := env(t, f, &shell{up: true})
+	e.MaxVMMemory = 1 << 30
+	e.Meminfo = meminfoFile(t, meminfoText)
+	starts := 0
+	e.OnMemoryPressure = func(_, _ *os.File) error { starts++; return nil }
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tt := range []struct {
+		ctx  context.Context
+		want int
+	}{{cancelled, 0}, {context.Background(), 1}} {
+		e.Ctx = tt.ctx
+		if _, err := lease.Start(e, record(), lease.Options{Owner: "agent"}); !failure.Is(err, failure.NoCapacity) || starts != tt.want {
+			t.Errorf("Start = %v with %d starts, want no_capacity with %d", err, starts, tt.want)
 		}
 	}
 }

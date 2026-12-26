@@ -55,14 +55,23 @@ func TestBuildVMRunTakesTheUserKeyFromConfig(t *testing.T) {
 }
 
 // TestStartDetached: the program reads the file it gets as stdin, writes to
-// the log, and has a session of its own.
+// the log, has a session of its own, and does not get a file that werft
+// inherited.
 func TestStartDetached(t *testing.T) {
 	dir := t.TempDir()
 	fifo, program, input := filepath.Join(dir, "fifo"), filepath.Join(dir, "program"), filepath.Join(dir, "input")
 	if err := syscall.Mkfifo(fifo, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\necho logged\n{ cat; pwd; cut -d' ' -f6 /proc/$$/stat; echo $$; } > '" + fifo + "'\n"
+	inherited, err := os.Create(filepath.Join(dir, "inherited"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = inherited.Close() }()
+	if _, _, errno := syscall.Syscall(syscall.SYS_FCNTL, inherited.Fd(), syscall.F_SETFD, 0); errno != 0 {
+		t.Fatal(errno)
+	}
+	script := "#!/bin/sh\necho logged\n{ cat; pwd; cut -d' ' -f6 /proc/$$/stat; echo $$; ls -l /proc/$$/fd | grep -c inherited; } > '" + fifo + "'\n"
 	if err := os.WriteFile(program, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -87,8 +96,8 @@ func TestStartDetached(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(got)), "\n")
-	if len(lines) != 4 || lines[0] != "document" || lines[1] != "/" || lines[2] != lines[3] {
-		t.Errorf("the program wrote %q, want the document, / and its own pid as session", lines)
+	if len(lines) != 5 || lines[0] != "document" || lines[1] != "/" || lines[2] != lines[3] || lines[4] != "0" {
+		t.Errorf("the program wrote %q, want the document, /, its own pid as session, and 0 inherited files", lines)
 	}
 	if logged, _ := os.ReadFile(log.Name()); string(logged) != "logged\n" {
 		t.Errorf("log = %q", logged)

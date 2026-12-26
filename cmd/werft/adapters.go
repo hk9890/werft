@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"syscall"
 
@@ -260,8 +261,19 @@ func sshAnswers(ctx context.Context, h virt.Hypervisor, domain string) func() bo
 
 // startDetached starts program in a session of its own, so a signal to werft
 // or its caller does not reach it. It runs in /, because the directory of the
-// caller can be a worktree that goes away.
+// caller can be a worktree that goes away. It gets no other file that werft
+// inherited: a caller that waits for the end of a pipe or of a flock would
+// wait for program too.
 func startDetached(program string, stdin, log *os.File) error {
+	inherited, err := os.ReadDir("/proc/self/fd")
+	if err != nil {
+		return err
+	}
+	for _, e := range inherited {
+		if fd, _ := strconv.Atoi(e.Name()); fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
 	c := exec.Command(program)
 	c.Dir = "/"
 	c.Stdin, c.Stdout, c.Stderr = stdin, log, log

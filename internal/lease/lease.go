@@ -516,8 +516,9 @@ func admit(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) error {
 	}
 	held := committed(all)
 	if held > limit || need > limit-held {
-		// No release makes room for a lease larger than the limit.
-		if e.OnMemoryPressure != nil && need <= limit {
+		// No release makes room for a lease larger than the limit, and
+		// nobody waits for one that its caller cancelled.
+		if e.OnMemoryPressure != nil && need <= limit && e.Ctx.Err() == nil {
 			refused := refusedLease{Image: rec.Image, Tier: rec.Tier, MemoryMiB: need >> 20, Owner: o.Owner, Session: o.Session}
 			if err := reportMemoryPressure(e, refused); err != nil {
 				e.printf("warning: on_memory_pressure did not start: %v", err)

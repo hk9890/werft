@@ -137,15 +137,14 @@ func reportMemoryPressure(e Env, refused refusedLease) error {
 		return err
 	}
 	stdin, err := os.Open(path)
+	if err == nil {
+		err = e.OnMemoryPressure(stdin, log)
+		_ = stdin.Close()
+	}
 	if err != nil {
-		return err
-	}
-	defer func() { _ = stdin.Close() }()
-	if err := e.OnMemoryPressure(stdin, log); err != nil {
 		_ = os.Remove(path)
-		return err
 	}
-	return nil
+	return err
 }
 
 func readHostMemory(path string) (HostMemory, error) {
