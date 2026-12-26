@@ -23,7 +23,8 @@ import (
 // guestDir is where upload puts files in a guest. A boot empties it.
 const guestDir = "/tmp/werft-provision"
 
-// buildVMRun wires the real adapters into a run on build VM name. It takes
+// buildVMRun wires the hypervisor, shell and host of c into a run on build VM
+// name. It takes
 // the domain locks of name and of its clone, and writes the werft
 // ssh_config. close releases what it holds.
 func (c *cli) buildVMRun(name string, yes bool, out io.Writer) (r *pipeline.Run, close func(), err error) {

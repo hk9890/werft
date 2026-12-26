@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/hk9890/werft/internal/domxml"
+	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/virt"
 )
@@ -60,5 +61,24 @@ func TestLifecycleLive(t *testing.T) {
 	}
 	if doc := werftJSON(t, 3, "stop", "werft-test-lc-none"); doc["error"] == nil {
 		t.Errorf("stop of an unknown domain = %v", doc)
+	}
+}
+
+// TestStopOfATransientDomainLive: libvirt forgets a transient domain once it
+// shut down, and werft stop counts that as shut down. Control: the domain
+// still runs after the undefine made it transient.
+func TestStopOfATransientDomainLive(t *testing.T) {
+	h := livetest.Connect(t)
+	g := livetest.NewGuest(t, h, "werft-test-lc-transient")
+	g.Boot()
+	livetest.Must(t, h.UndefineDomain(g.Name, virt.UndefineKeepNVRAM), "undefine the running domain")
+	if s, err := h.DomainState(g.Name); err != nil || s != virt.StateRunning {
+		t.Fatalf("control: state after the undefine = %v, %v, want running", s, err)
+	}
+	if doc := werftJSON(t, 0, "stop", g.Name); doc["result"] != "shut_down" {
+		t.Errorf("stop = %v", doc)
+	}
+	if _, err := h.Domain(g.Name); !failure.Is(err, failure.NotFound) {
+		t.Errorf("the transient domain is left: %v", err)
 	}
 }

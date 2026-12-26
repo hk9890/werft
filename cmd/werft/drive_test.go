@@ -31,6 +31,8 @@ func TestDriveArguments(t *testing.T) {
 		{[]string{"type", "abc123", "hello", "world"}, "one text in quotes"},
 		{[]string{"key", "abc123"}, "key combinations"},
 		{[]string{"reboot"}, "one lease id"},
+		{[]string{"reboot", ""}, "one lease id"},
+		{[]string{"click", "abc123", "", "5"}, "x and y"},
 		{[]string{"screenshot", "abc123", "shot.png"}, "one lease id"},
 		{[]string{"screenshot", "abc123", "--region", "10x10"}, "--region is"},
 		{[]string{"screenshot", "abc123", "--region", "10x10+0+0x"}, "--region is"},

@@ -1,5 +1,7 @@
 // Package virttest is an in-memory virt.Hypervisor for unit tests: domains,
-// snapshots, pools and volumes, a log of every call, and failure injection.
+// snapshots, pools and volumes, a log of every call, and failure injection. It
+// also holds the doubles that the tests of several packages share: a disk
+// prompt screen, a secret store and a missing terminal.
 package virttest
 
 import (

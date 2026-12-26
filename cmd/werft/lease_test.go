@@ -31,6 +31,7 @@ func TestLeaseArguments(t *testing.T) {
 		want string
 	}{
 		{[]string{"lease"}, 2, "one image name"},
+		{[]string{"lease", ""}, 2, "one image name"},
 		{[]string{"lease", "a", "b"}, 2, "one image name"},
 		{[]string{"lease", "--tier", "gold", "vm"}, 2, "plain or full"},
 		{[]string{"lease", "vm", "--tier", "full", "--owner", "agent"}, 3, "no stock image vm of tier full"},
@@ -345,6 +346,7 @@ func TestLeaseCommandArguments(t *testing.T) {
 		{[]string{"leases", "x"}, "no arguments"},
 		{[]string{"reap", "x"}, "no arguments"},
 		{[]string{"extend"}, "one lease id"},
+		{[]string{"extend", ""}, "one lease id"},
 		{[]string{"extend", "a", "b"}, "one lease id"},
 		{[]string{"extend", "abc123", "--for", "soon"}, "invalid value"},
 	} {

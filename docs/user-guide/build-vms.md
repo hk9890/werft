@@ -72,6 +72,8 @@ werft provision ubuntu-26-04 ubuntu-24-04 omarchy-4-0    # several build VMs, on
   on success and on failure. A VM that is off or does not answer on SSH keeps the change; werft then
   prints a warning or fails, and says what is left.
 - A run that fails leaves the VM running and prints the SSH command and the path of the log.
+- When the wait for SSH times out, the error ends with what the last `ssh` try printed, if it printed
+  something. `Permission denied` there means that the VM refused the werft key.
 - Each step line shows the time of day after the step number, in the log too.
 
 With several build VMs, `provision`:

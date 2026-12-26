@@ -31,8 +31,8 @@ var leasePrefix = "werft-"
 // move it forward, so a lease expires without a wait of hours.
 var clock = time.Now
 
-// leaseEnv is what the lease commands run with: the real SSH, keys and
-// global lock.
+// leaseEnv is what the lease commands run with: the shell of c, and the real
+// keys and global lock.
 func (c *cli) leaseEnv(h virt.Hypervisor, dir state.Dir) lease.Env {
 	return lease.Env{
 		Ctx: context.Background(), H: h, Dir: dir, Prefix: leasePrefix,
