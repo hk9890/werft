@@ -234,26 +234,26 @@ func (p batchRunPrompter) Confirm(question string) error {
 	return failure.New(failure.Conflict, "%s: this came up after the batch asked its questions, so nothing changed; run werft provision for this VM again", question)
 }
 
-// sshAnswers makes the probe of werft start: true when sshd in the build VM
-// domain answers a login of the user with the werft ssh_config, as the boot step
-// of provision asks. The disk is then open already. A missing ssh_config, as
-// before the first provision, gives false.
+// sshAnswers makes the probe of werft start, before the start: true when sshd in
+// the build VM domain answers a login of the user with the werft ssh_config, as
+// the boot step of provision asks. The disk is then open already. A missing
+// ssh_config, as before the first provision, gives false.
 func sshAnswers(ctx context.Context, h virt.Hypervisor, domain string) func() bool {
-	return func() bool {
-		dir, err := state.Root()
-		if err != nil {
-			return false
-		}
-		u, err := user.Current()
-		if err != nil {
-			return false
-		}
-		r := pipeline.Run{
-			Session: guestboot.Session{Ctx: ctx, H: h, Shell: guest.OpenSSH{Config: dir.SSHConfig()}, Domain: domain},
-			User:    u.Username,
-		}
-		return guestboot.Answered(r.TryReach("true"))
+	never := func() bool { return false }
+	dir, err := state.Root()
+	if err != nil {
+		return never
 	}
+	u, err := user.Current()
+	if err != nil {
+		return never
+	}
+	before, err := virt.DomainLeases(h, domain)
+	if err != nil {
+		return never
+	}
+	s := (&guestboot.Session{Ctx: ctx, H: h, Shell: guest.OpenSSH{Config: dir.SSHConfig()}, Domain: domain}).Init()
+	return s.DiskOpened(u.Username, before)
 }
 
 // startDetached starts program in a session of its own, so a signal to werft

@@ -42,8 +42,9 @@ type cli struct {
 	// does not wait for it.
 	startDetached func(program string, stdin, log *os.File) error
 	// earlierViewer reports a viewer window left open on a domain;
-	// diskOpened makes the probe that says whether the disk of a started
-	// build VM is open already. werft start uses both; nil skips them.
+	// diskOpened makes, before the start of a build VM, the probe that says
+	// whether its disk is open already. werft start uses both, and lease and
+	// reboot use the first; nil skips each.
 	earlierViewer func(domain string) bool
 	diskOpened    func(ctx context.Context, h virt.Hypervisor, domain string) func() bool
 	sleep         func(time.Duration)

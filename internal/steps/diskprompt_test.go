@@ -46,9 +46,6 @@ func TestBootSeesADiskOpenedByHand(t *testing.T) {
 	if !strings.Contains(w.out.String(), "The disk of testvm was opened already, by hand; werft typed nothing") {
 		t.Errorf("no word of the open disk:\n%s", w.out.String())
 	}
-	if r.Addr.Host == "" {
-		t.Error("the probe set no address")
-	}
 	w.shell.fail["^true$"] = true
 	if err := (steps.WaitSSH{}).Run(r); !failure.Is(err, failure.Timeout) || strings.Contains(err.Error(), "disk password") {
 		t.Errorf("a later SSH failure = %v, want no word of a password werft never typed", err)

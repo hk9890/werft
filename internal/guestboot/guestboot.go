@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -140,6 +141,9 @@ func (s *Session) OpenDisk(d Disk) (byHand bool, err error) {
 		s.Printf("The disk of %s was opened already, by hand; werft typed nothing", s.Domain)
 		return true, nil
 	}
+	if err == nil && s.Ctx.Err() != nil {
+		err = failure.Wrap(failure.Failed, s.Ctx.Err(), "interrupted before werft typed the disk password of %s", s.Domain)
+	}
 	if err != nil {
 		return false, err
 	}
@@ -213,6 +217,29 @@ func (s *Session) explain(err error, said string) error {
 // in the initramfs, which a guest can have to unlock its disk, looks the same.
 func Answered(ok bool, said string) bool {
 	return ok || strings.Contains(said, "Permission denied (")
+}
+
+// DiskOpened makes the Opened probe of a build VM: whether sshd of the domain
+// answers a login of user, over vsock or at a DHCP lease that is not in before,
+// the leases from before the start. Another machine can have the address of an
+// older lease by now, and its sshd says nothing about the disk.
+func (s *Session) DiskOpened(user string, before []virt.DHCPLease) func() bool {
+	return func() bool {
+		var hosts []string
+		if cid, _ := virt.DomainAddresses(s.H, s.Domain); cid != "" {
+			hosts = append(hosts, cid)
+		}
+		now, err := virt.DomainLeases(s.H, s.Domain)
+		if err != nil {
+			return false
+		}
+		for _, l := range virt.NewLeases(before, now) {
+			hosts = append(hosts, l.IP)
+		}
+		return slices.ContainsFunc(hosts, func(host string) bool {
+			return Answered(s.Login(guest.Addr{User: user, Host: host}))
+		})
+	}
 }
 
 // Login tries one SSH login at addr. said is why it failed, as guest.LastLine

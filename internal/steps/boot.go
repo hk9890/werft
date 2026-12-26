@@ -127,6 +127,10 @@ func boot(r *pipeline.Run) error {
 		}
 		return nil
 	}
+	before, err := virt.DomainLeases(r.H, r.Domain)
+	if err != nil {
+		return err
+	}
 	if err := r.H.StartDomain(r.Domain); err != nil {
 		return err
 	}
@@ -137,7 +141,7 @@ func boot(r *pipeline.Run) error {
 	_, err = r.OpenDisk(guestboot.Disk{
 		Password:      r.Secret(pipeline.GuestPassword),
 		TypedHint:     fmt.Sprintf("look at its console (%s): an empty disk password prompt means the password went to a screen before the prompt; a prompt again after a 'wrong' or 'No key available' line means the disk refused it; nothing types it twice", ViewerCommand(r.Domain)),
-		Opened:        func() bool { return guestboot.Answered(r.TryReach("true")) },
+		Opened:        r.DiskOpened(r.User, before),
 		EarlierViewer: r.Host.EarlierViewer,
 	})
 	if failure.Is(err, failure.Timeout) {

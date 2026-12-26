@@ -122,14 +122,17 @@ func TestSSHAnswers(t *testing.T) {
 			lh := newLifecycleHost(t)
 			t.Setenv("XDG_STATE_HOME", t.TempDir())
 			fakeSSH(t, tt.ssh)
+			old := virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.0.2.1", Expiry: 10}
+			lh.fake.AddDHCPLease("default", old)
+			probe := sshAnswers(t.Context(), lh.fake, "vm1")
 			if err := lh.fake.StartDomain("vm1"); err != nil {
 				t.Fatal(err)
 			}
-			probe := sshAnswers(t.Context(), lh.fake, "vm1")
 			if probe() {
-				t.Error("a guest without an address answers")
+				t.Error("the machine at the address of the last boot counts as the guest")
 			}
-			lh.fake.AddDHCPLease("default", virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.0.2.1"})
+			old.Expiry = 20
+			lh.fake.AddDHCPLease("default", old)
 			if got := probe(); got != tt.want {
 				t.Errorf("sshAnswers = %v, want %v", got, tt.want)
 			}

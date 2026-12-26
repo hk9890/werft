@@ -76,6 +76,47 @@ func TestOpenDiskAsksOnceMoreBeforeItTypes(t *testing.T) {
 	}
 }
 
+// TestOpenDiskTypesNothingAfterAnInterrupt: Ctrl-C kills the ssh of the last
+// probe, which then says nothing about the disk.
+func TestOpenDiskTypesNothingAfterAnInterrupt(t *testing.T) {
+	f := running(t, "")
+	screen := &virttest.PromptScreen{Fake: f}
+	s := session(screen)
+	ctx, cancel := context.WithCancel(context.Background())
+	s.Ctx = ctx
+	_, err := s.OpenDisk(guestboot.Disk{Password: "pw", TypedHint: hint, Opened: func() bool {
+		if screen.Shots > console.DefaultPrompt.Still {
+			cancel()
+		}
+		return false
+	}})
+	if !errors.Is(err, context.Canceled) || len(f.SentKeys("vm")) != 0 {
+		t.Errorf("OpenDisk = %v with the keys %v, want interrupted and no keys", err, f.SentKeys("vm"))
+	}
+}
+
+func TestDiskOpenedAsksOnlyTheGuest(t *testing.T) {
+	old := virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.0.2.1", Expiry: 10}
+	f := running(t, "")
+	f.AddDHCPLease("default", old)
+	s := session(f)
+	s.Shell = sshd{errors.New("Permission denied (publickey).")}
+	if s.DiskOpened("tester", []virt.DHCPLease{old})() {
+		t.Error("the machine at the address of the last boot counts as the guest")
+	}
+	renewed := old
+	renewed.Expiry = 20
+	f.AddDHCPLease("default", renewed)
+	if !s.DiskOpened("tester", []virt.DHCPLease{old})() {
+		t.Error("sshd at the renewed lease is no answer")
+	}
+	s = session(running(t, "<vsock model='virtio'><cid auto='yes'/></vsock>"))
+	s.Shell = sshd{}
+	if !s.DiskOpened("tester", nil)() {
+		t.Error("a login over vsock is no answer")
+	}
+}
+
 func refuse(said string) func() (bool, string) { return func() (bool, string) { return false, said } }
 
 func TestWaitLoginExplainsATimeout(t *testing.T) {

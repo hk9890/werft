@@ -88,7 +88,8 @@ recorded, else at the terminal. Without a terminal, such as for an agent, the ke
 agent must be unlocked, else the lease fails with `secret_unavailable`.
 
 With `--view`, type nothing in the viewer window while werft waits for the disk prompt. When you opened
-the disk there first, werft sees that the VM answers on SSH and types nothing.
+the disk there first, werft sees that the VM answers on SSH and types nothing. The same holds for a
+window that is still open when you run `werft reboot`: werft warns about a virt-viewer window.
 
 ## Lifetime
 
