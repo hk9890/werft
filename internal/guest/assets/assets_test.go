@@ -144,8 +144,69 @@ func TestSealTCPFails(t *testing.T) {
 	}
 }
 
-// TestSealLinksTheDBusMachineID runs seal.sh under a temp root. Every tool
-// that acts on the system is a stub, and every /etc path moves under the root.
+// runSeal runs seal.sh under the root dir, with werftKey as the key to remove.
+// Every tool that acts on the system is a stub, and every /etc path moves
+// under the root.
+func runSeal(t *testing.T, dir, werftKey string) {
+	t.Helper()
+	for _, d := range []string{"bin", "etc/ssh", "etc/systemd/system", "etc/sudoers.d", "home/tester"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(dir, "etc/machine-id"), "build\n")
+	for tool, body := range map[string]string{
+		"getent":      "echo 'tester:x:1000:1000::" + filepath.Join(dir, "home/tester") + ":/bin/sh'",
+		"systemctl":   "echo 'systemd 259 (259.1-1)'",
+		"visudo":      "exit 0",
+		"systemd-run": "exit 0",
+		"sync":        "exit 0",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "bin", tool), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script := strings.NewReplacer(
+		"/var/lib/dbus", filepath.Join(dir, "var/lib/dbus"),
+		"/etc/", filepath.Join(dir, "etc")+"/",
+	).Replace(assets.Seal)
+	c := exec.Command("sh", "-c", script, "sh", "tester", werftKey)
+	c.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
+	if out, err := c.CombinedOutput(); err != nil {
+		t.Fatalf("seal.sh: %v\n%s", err, out)
+	}
+}
+
+func TestSealRemovesEveryWerftKey(t *testing.T) {
+	const (
+		own     = "ssh-ed25519 AAAAown tester@werft"
+		options = "from=\"192.0.2.1\" ssh-ed25519 AAAAopt werft"
+		werft   = "ssh-ed25519 AAAAwerft"
+		foreign = "ssh-ed25519 AAAAother werft"
+	)
+	for name, tt := range map[string]struct{ keys, werftKey, want string }{
+		"the key":                           {own + "\n" + werft + " werft\n", werft, own + "\n"},
+		"a key of another state directory":  {foreign + "\n" + own + "\n", werft, own + "\n"},
+		"no key pair on the host":           {foreign + "\n" + own + "\n", "", own + "\n"},
+		"the key under another comment":     {werft + " tester\n" + own + "\n", werft, own + "\n"},
+		"werft keys alone":                  {foreign + "\n" + werft + " werft\n", werft, ""},
+		"a line of the user with an option": {options + "\n", werft, options + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			keys := filepath.Join(dir, "home/tester/.ssh/authorized_keys")
+			writeFile(t, keys, tt.keys)
+			runSeal(t, dir, tt.werftKey)
+			if got, err := os.ReadFile(keys); err != nil || string(got) != tt.want {
+				t.Errorf("authorized_keys = %q, %v, want %q", got, err, tt.want)
+			}
+			if entries, _ := os.ReadDir(filepath.Dir(keys)); len(entries) != 1 {
+				t.Errorf("%d files are left in .ssh, want one", len(entries))
+			}
+		})
+	}
+}
+
 func TestSealLinksTheDBusMachineID(t *testing.T) {
 	const id = "var/lib/dbus/machine-id"
 	tests := map[string]struct {
@@ -173,33 +234,8 @@ func TestSealLinksTheDBusMachineID(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()
-			for _, d := range []string{"bin", "etc/ssh", "etc/systemd/system", "etc/sudoers.d", "home/tester"} {
-				if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
-			writeFile(t, filepath.Join(dir, "etc/machine-id"), "build\n")
-			for tool, body := range map[string]string{
-				"getent":      "echo 'tester:x:1000:1000::" + filepath.Join(dir, "home/tester") + ":/bin/sh'",
-				"systemctl":   "echo 'systemd 259 (259.1-1)'",
-				"visudo":      "exit 0",
-				"systemd-run": "exit 0",
-				"sync":        "exit 0",
-			} {
-				if err := os.WriteFile(filepath.Join(dir, "bin", tool), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-					t.Fatal(err)
-				}
-			}
 			tt.prepare(t, dir)
-			script := strings.NewReplacer(
-				"/var/lib/dbus", filepath.Join(dir, "var/lib/dbus"),
-				"/etc/", filepath.Join(dir, "etc")+"/",
-			).Replace(assets.Seal)
-			c := exec.Command("sh", "-c", script, "sh", "tester", "")
-			c.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
-			if out, err := c.CombinedOutput(); err != nil {
-				t.Fatalf("seal.sh: %v\n%s", err, out)
-			}
+			runSeal(t, dir, "")
 			link, err := os.Readlink(filepath.Join(dir, id))
 			if tt.wantLink && (err != nil || link != filepath.Join(dir, "etc/machine-id")) {
 				t.Errorf("D-Bus machine-id link = %q, %v", link, err)

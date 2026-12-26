@@ -153,7 +153,7 @@ func TestProvisionLive(t *testing.T) {
 		H: h, Shell: r.Shell, Host: noHost{}, Prompter: noPrompter{}, Out: testWriter{t}, Yes: true,
 		BuildVM: g.Name, Domain: g.Name, User: "root", SSHConfig: sshConfig,
 	}).Init()
-	if err := pipeline.Execute(again, []pipeline.Entry{{Name: "clone", Step: steps.Clone{}}}); err != nil {
+	if err := pipeline.Execute(again, []pipeline.Entry{{Name: "clone", Step: steps.Clone{Bases: []string{""}}}}); err != nil {
 		t.Fatalf("replace %s: %v", clone, err)
 	}
 	if _, err := h.Domain(clone); err != nil {

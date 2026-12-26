@@ -1,10 +1,14 @@
 package guest
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -162,37 +166,41 @@ func EnsureKey(path string) error {
 
 // PublicKey is the type and base64 of the public half of the key pair at path,
 // without the comment; empty when there is no pair. It fails when the public
-// half is missing or damaged, or does not belong to the private one.
+// half is missing or damaged.
 func PublicKey(path string) (string, error) {
 	pub := path + ".pub"
-	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if _, err := os.Stat(pub); errors.Is(err, os.ErrNotExist) {
-			return "", nil
-		}
-		if err := exec.Command("ssh-keygen", "-l", "-f", pub).Run(); err != nil {
-			return "", fmt.Errorf("%s holds no public key, and its private key is gone; restore the pair from a backup, or delete the file: %w", pub, err)
-		}
-		data, err := os.ReadFile(pub)
-		return keyOf(data), err
-	}
-	derived, err := exec.Command("ssh-keygen", "-y", "-f", path).Output()
-	if err != nil {
-		return "", fmt.Errorf("ssh-keygen cannot read the private key %s: %w", path, err)
+	_, privateErr := os.Lstat(path)
+	if _, err := os.Lstat(pub); errors.Is(err, fs.ErrNotExist) && errors.Is(privateErr, fs.ErrNotExist) {
+		return "", nil
 	}
 	data, err := os.ReadFile(pub)
-	if err == nil && keyOf(data) != keyOf(derived) {
-		err = fmt.Errorf("%s does not belong to the private key", pub)
-	}
 	if err != nil {
 		return "", fmt.Errorf("%w; make it again with ssh-keygen -y -f %s > %s", err, Word(path), Word(pub))
 	}
-	return keyOf(derived), nil
+	fields := strings.Fields(string(data))
+	if len(fields) < 2 || !holdsKey(fields[0], fields[1]) {
+		return "", fmt.Errorf("%s holds no public key; make it again with ssh-keygen -y -f %s > %s", pub, Word(path), Word(pub))
+	}
+	return fields[0] + " " + fields[1], nil
 }
 
-// keyOf is the type and base64 of a public key line.
-func keyOf(line []byte) string {
-	fields := strings.Fields(string(line))
-	return strings.Join(fields[:min(2, len(fields))], " ")
+// holdsKey says whether text is a whole public key of type kind: the base64 of
+// strings with their length before them, the first of which is kind.
+func holdsKey(kind, text string) bool {
+	blob, err := base64.StdEncoding.DecodeString(text)
+	if err != nil || !bytes.HasPrefix(blob, append(binary.BigEndian.AppendUint32(nil, uint32(len(kind))), kind...)) {
+		return false
+	}
+	parts := 0
+	for len(blob) >= 4 {
+		n := uint64(binary.BigEndian.Uint32(blob)) + 4
+		if n > uint64(len(blob)) {
+			return false
+		}
+		blob = blob[n:]
+		parts++
+	}
+	return len(blob) == 0 && parts > 1
 }
 
 // configArg is path as one argument of an ssh_config line: in double quotes,

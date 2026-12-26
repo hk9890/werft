@@ -105,9 +105,9 @@ werft images --prune                         # delete the old versions that no l
 
 - `seal` resets the build VM, so the VM loses what it wrote since the label.
 - `seal` needs a VM with one writable disk and UEFI firmware.
-- `seal` removes the werft key of its [state directory](configuration.md#where-werft-keeps-state) from the
-  image. It refuses when `id_ed25519.pub` there is missing, damaged or of another key, and says how to
-  repair it.
+- `seal` removes every werft key from the image: the key of the
+  [state directory](configuration.md#where-werft-keeps-state), and each key with the comment `werft`. It
+  refuses when `id_ed25519.pub` in the state directory is missing or damaged, and says how to repair it.
 - `seal` needs a guest with systemd 255 or later. `werft prepare` and the `detect-guest` step record
   the version, so `seal` can refuse an older guest before it changes anything. When a seal of a reset
   point without that record times out at the login, run `werft prepare <vm>`, or on a

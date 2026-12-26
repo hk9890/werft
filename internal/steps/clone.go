@@ -20,21 +20,24 @@ import (
 // the build VM's virt-manager viewer settings: virt-manager keeps them per
 // domain UUID, and the clone's UUID is new.
 type Clone struct {
-	// Base is the label that a reset step before the clone restores, empty
-	// without one. The reset replaces the definition of the build VM, so Check
-	// reads the one of that reset point.
-	Base string
+	// Bases are the labels of the reset steps that can be the last one before
+	// the clone: a reset with a family can be skipped. An empty label stands for
+	// no reset. A reset replaces the definition of the build VM, so Check reads
+	// the one of each reset point.
+	Bases []string
 }
 
 func target(r *pipeline.Run) string { return r.BuildVM + resetpoint.FullSuffix }
 
 func (c Clone) Check(r *pipeline.Run) error {
-	d, err := c.definition(r)
-	if err != nil {
-		return err
-	}
-	if _, err := sources(r.H, d); err != nil {
-		return err
+	for _, base := range c.Bases {
+		d, err := definition(r, base)
+		if err != nil {
+			return err
+		}
+		if _, err := sources(r.H, d); err != nil {
+			return err
+		}
 	}
 	t := target(r)
 	exists, err := requireShutOff(r.H, t)
@@ -45,9 +48,11 @@ func (c Clone) Check(r *pipeline.Run) error {
 	return nil
 }
 
-func (c Clone) definition(r *pipeline.Run) (*libvirtxml.Domain, error) {
-	if c.Base != "" {
-		return resetpoint.Definition(r.H, r.BuildVM, c.Base)
+// definition is the definition of the build VM at the reset point base, or the
+// current one when base is empty.
+func definition(r *pipeline.Run, base string) (*libvirtxml.Domain, error) {
+	if base != "" {
+		return resetpoint.Definition(r.H, r.BuildVM, base)
 	}
 	return inactive(r.H, r.BuildVM)
 }
