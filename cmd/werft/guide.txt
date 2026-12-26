@@ -53,9 +53,9 @@ Rules:
   another state directory.
 
   Never release the lease of another agent to get its memory. "session" names
-  the session of that agent: when you can send a message to another session,
-  ask the agent whether it still needs the VM. When another agent asks you,
-  release your VM if you no longer need it.
+  the session of that agent, where it is known: when you can send a message to
+  another session, ask the agent whether it still needs the VM. When another
+  agent asks you, release your VM if you no longer need it.
 
   Then lease the VM:
 

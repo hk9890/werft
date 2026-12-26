@@ -561,7 +561,7 @@ func abandon(e Env, l Lease, note string, cause error) error {
 	return failure.Wrap(failure.KindOf(cause), cause, "%s did not start%s; it is released", l.Domain, note)
 }
 
-// metadata is the werft element of a lease domain: owner, created, expiry,
+// metadata is the werft element of a lease domain: owner, session, created, expiry,
 // stock version and state directory. With prefix "werft:" it declares the namespace, for a
 // domain definition. With prefix "" it has none, as SetDomainMetadata
 // wants: libvirt adds the namespace and refuses an element that declares
