@@ -8,6 +8,7 @@ import (
 
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/pipeline"
+	"github.com/hk9890/werft/internal/recipe"
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/steps"
 	"github.com/hk9890/werft/internal/virt"
@@ -174,6 +175,36 @@ func TestProvisionChecksTheDefinitionOfTheResetPoint(t *testing.T) {
 	}
 	if text, _ := w.fake.DomainXML("testvm-full", true); text == "" || strings.Contains(text, "vdb") {
 		t.Errorf("the clone holds the disk:\n%s", text)
+	}
+}
+
+// TestCloneChecksEveryResetThatCanComeLast: a reset with a family runs only in
+// a guest of that family, and the preflight does not know the guest.
+func TestCloneChecksEveryResetThatCanComeLast(t *testing.T) {
+	w := newWorld(t)
+	redefine(t, w, vm, "</devices>", networkDisk)
+	must(t, w.fake.CreateSnapshot(vm, "with-data", ""))
+	reset := func(label, family string) recipe.Step {
+		return recipe.Step{Type: "reset", Label: label, Family: family}
+	}
+	base, data, clone := reset(resetpoint.ProvisionBase, ""), reset("with-data", "ubuntu"), recipe.Step{Type: "clone"}
+	for _, tt := range []struct {
+		name    string
+		steps   []recipe.Step
+		refused bool
+	}{
+		{"no reset", []recipe.Step{clone}, true},
+		{"reset", []recipe.Step{base, clone}, false},
+		{"reset, then one of a family", []recipe.Step{base, data, clone}, true},
+		{"one of a family, then reset", []recipe.Step{data, base, clone}, false},
+		{"two of one family", []recipe.Step{base, data, reset(resetpoint.ProvisionBase, "ubuntu"), clone}, false},
+		{"one of a family, for a clone of it", []recipe.Step{reset(resetpoint.ProvisionBase, "ubuntu"), {Type: "clone", Family: "ubuntu"}}, false},
+		{"one of a family, for a clone of another", []recipe.Step{reset(resetpoint.ProvisionBase, "ubuntu"), {Type: "clone", Family: "omarchy"}}, true},
+	} {
+		err := pipeline.Check(w.newRun(true), steps.FromRecipe(&recipe.Recipe{Steps: tt.steps}))
+		if failure.Is(err, failure.Unsupported) != tt.refused {
+			t.Errorf("%s: Check = %v, want a refusal: %v", tt.name, err, tt.refused)
+		}
 	}
 }
 
@@ -412,7 +443,7 @@ func TestSnapshotOnACloneOfRawNVRAMIsRefusedFirst(t *testing.T) {
 	_, err = w.fake.DefineDomain(strings.Replace(text, `format="qcow2">/var/lib/libvirt/qemu/nvram`, `format="raw">/var/lib/libvirt/qemu/nvram`, 1))
 	must(t, err)
 	_, err = w.run([]pipeline.Entry{
-		{Name: "clone", Step: steps.Clone{}},
+		{Name: "clone", Step: steps.Clone{Bases: []string{""}}},
 		{Name: "snapshot", Step: &steps.Snapshot{Label: "clean", OnClone: true}},
 	}, true)
 	if !failure.Is(err, failure.Unsupported) || !strings.Contains(err.Error(), "werft migrate testvm") {
@@ -430,7 +461,7 @@ func TestPoolErrorKeepsTheOldClone(t *testing.T) {
 	w.defineClone()
 	w.fake.FailOn("VolumeByPath /var/lib/libvirt/qemu/nvram/testvm-full_VARS.qcow2", failure.New(failure.NotFound, "no volume"))
 	w.fake.FailOn("Pools", failure.New(failure.Failed, "pool list failed"))
-	_, err := w.run([]pipeline.Entry{{Name: "clone", Step: steps.Clone{}}}, true)
+	_, err := w.run([]pipeline.Entry{{Name: "clone", Step: steps.Clone{Bases: []string{""}}}}, true)
 	if err == nil || !strings.Contains(err.Error(), "pool list failed") {
 		t.Fatalf("err = %v", err)
 	}
@@ -445,7 +476,7 @@ func TestCloneRefusesARunningSource(t *testing.T) {
 	w := newWorld(t)
 	w.defineClone()
 	must(t, w.fake.StartDomain(vm))
-	_, err := w.run([]pipeline.Entry{{Name: "clone", Step: steps.Clone{}}}, true)
+	_, err := w.run([]pipeline.Entry{{Name: "clone", Step: steps.Clone{Bases: []string{""}}}}, true)
 	if !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "testvm is running") || !strings.Contains(err.Error(), "poweroff") {
 		t.Fatalf("err = %v", err)
 	}

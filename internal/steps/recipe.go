@@ -1,6 +1,8 @@
 package steps
 
 import (
+	"slices"
+
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/recipe"
 )
@@ -9,16 +11,11 @@ import (
 func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 	var out []pipeline.Entry
 	cloned := false
-	base := ""
-	for _, s := range rec.Steps {
+	for i, s := range rec.Steps {
 		e := pipeline.Entry{Name: s.Type, ID: s.ID, Family: s.Family}
 		switch s.Type {
 		case "reset":
-			reset := Reset{Label: s.Label}
-			e.Step = reset
-			if s.Family == "" {
-				base = reset.label()
-			}
+			e.Step = Reset{Label: s.Label}
 		case "boot":
 			e.Step = Boot{}
 		case "viewer":
@@ -56,7 +53,7 @@ func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 		case "poweroff":
 			e.Step = Poweroff{}
 		case "clone":
-			e.Step = Clone{Base: base}
+			e.Step = Clone{Bases: basesOf(rec.Steps[:i], s.Family)}
 			cloned = true
 		case "generalize":
 			e.Step = Generalize{}
@@ -68,4 +65,23 @@ func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 		out = append(out, e)
 	}
 	return out
+}
+
+// basesOf are the reset points that a clone step for family can start from,
+// after the steps before it, with an empty label for no reset. A reset of
+// another family can be skipped, so an earlier one can be the last to run,
+// unless it is for the same family.
+func basesOf(before []recipe.Step, family string) []string {
+	var bases, families []string
+	for _, s := range slices.Backward(before) {
+		if s.Type != "reset" || slices.Contains(families, s.Family) {
+			continue
+		}
+		bases = append(bases, Reset{Label: s.Label}.label())
+		if s.Family == "" || s.Family == family {
+			return bases
+		}
+		families = append(families, s.Family)
+	}
+	return append(bases, "")
 }
