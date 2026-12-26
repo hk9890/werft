@@ -10,13 +10,12 @@
 Run one test alone:
 
 ```sh
-mise run test:live -- -run '^<TestName>$'                         # a live test
-CGO_ENABLED=1 go test -race -run '^<TestName>$' ./cmd/werft       # a unit test
+mise run test:live -- -run '^<TestName>$'   # a live test
+mise run test -- -run '^<TestName>$'        # a unit test
 ```
 
-Start a live test only through `mise run test:live`. Two live runs on one host use the same domain
-names and remove each other's domains, so the task takes a lock: a second run says that it waits,
-and starts when the first one ends. A plain `go test -tags=live` takes no lock.
+Start a live test only through `mise run test:live`, which runs one at a time: two live runs on one
+host remove each other's domains.
 
 Both layers run with the race detector, which needs a C compiler (`gcc`) on the host.
 
@@ -99,7 +98,7 @@ Build on `internal/livetest`; `internal/virt/libvirt/uefi_reset_live_test.go` is
 - Create the scratch domain with `livetest.NewGuest`, and remove other domains with
   `livetest.RemoveDomain`. Both refuse a name without the `werft-test-` prefix. `NewGuest`
   removes leftovers of an earlier run, and removes the domain and its volumes in `t.Cleanup`.
-- Give each domain and volume the prefix of your track, so parallel runs do not collide.
+- Give each domain and volume the prefix of your track, so parallel tests do not collide.
 - Before a test runs `werft lease`, set `leasePrefix` (`cmd/werft/lease.go`) to the prefix of
   its track, as `TestLeaseLive` does; the default `werft-` names no test domain.
 - To make a lease expire, move `clock` (`cmd/werft/lease.go`) forward with `setClock`, as
