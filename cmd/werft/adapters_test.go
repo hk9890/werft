@@ -8,6 +8,7 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/state"
 	"github.com/hk9890/werft/internal/virt"
 )
@@ -135,6 +136,12 @@ func TestSSHAnswers(t *testing.T) {
 			lh.fake.AddDHCPLease("default", old)
 			if got := probe(); got != tt.want {
 				t.Errorf("sshAnswers = %v, want %v", got, tt.want)
+			}
+			lh.fake.FailOn("DHCPLeases", failure.New(failure.Failed, "damaged lease file"))
+			probe = sshAnswers(t.Context(), lh.fake, "vm1")
+			lh.fake.FailOn("DHCPLeases", nil)
+			if got := probe(); got != tt.want {
+				t.Errorf("after a failed read of the leases, sshAnswers = %v, want %v", got, tt.want)
 			}
 		})
 	}

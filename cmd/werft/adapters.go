@@ -248,10 +248,8 @@ func sshAnswers(ctx context.Context, h virt.Hypervisor, domain string) func() bo
 	if err != nil {
 		return never
 	}
-	before, err := virt.DomainLeases(h, domain)
-	if err != nil {
-		return never
-	}
+	// An error costs no probe: werft would type without asking.
+	before, _ := virt.DomainLeases(h, domain)
 	s := (&guestboot.Session{Ctx: ctx, H: h, Shell: guest.OpenSSH{Config: dir.SSHConfig()}, Domain: domain}).Init()
 	return s.DiskOpened(u.Username, before)
 }

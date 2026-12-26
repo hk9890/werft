@@ -66,6 +66,24 @@ func TestBootTypesNothingAtALoginScreen(t *testing.T) {
 	}
 }
 
+// TestBootStartsWithoutTheLeases: a failed read of the DHCP leases leaves no VM
+// off, encrypted or not.
+func TestBootStartsWithoutTheLeases(t *testing.T) {
+	for _, encrypted := range []bool{false, true} {
+		w := newWorld(t)
+		if encrypted {
+			w.omarchy()
+		}
+		w.fake.FailOn("DHCPLeases", failure.New(failure.Failed, "damaged lease file"))
+		if _, err := w.run(bootOnly(), true); err != nil {
+			t.Errorf("encrypted %v: boot: %v", encrypted, err)
+		}
+		if w.index("^StartDomain") < 0 {
+			t.Errorf("encrypted %v: the VM did not start", encrypted)
+		}
+	}
+}
+
 // A disk that stays locked gets the password at the still prompt, as before:
 // the probe does not end the wait.
 func TestBootTypesWhenTheProbeFails(t *testing.T) {

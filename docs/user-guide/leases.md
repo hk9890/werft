@@ -91,6 +91,10 @@ With `--view`, type nothing in the viewer window while werft waits for the disk 
 the disk there first, werft sees that the VM answers on SSH and types nothing. The same holds for a
 window that is still open when you run `werft reboot`: werft warns about a virt-viewer window.
 
+An SSH server that runs before the disk is open, such as dropbear in the initramfs, looks like an open
+disk to werft when it refuses the key of the lease. werft then types nothing, and the lease fails
+unless somebody opens the disk at the console. Do not seal an image with such a server.
+
 ## Lifetime
 
 ```sh

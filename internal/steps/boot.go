@@ -127,10 +127,9 @@ func boot(r *pipeline.Run) error {
 		}
 		return nil
 	}
-	before, err := virt.DomainLeases(r.H, r.Domain)
-	if err != nil {
-		return err
-	}
+	// Only the probe of an encrypted guest needs the leases. Without them it
+	// counts more refusals as an open disk, and werft then types nothing.
+	before, _ := virt.DomainLeases(r.H, r.Domain)
 	if err := r.H.StartDomain(r.Domain); err != nil {
 		return err
 	}
