@@ -17,8 +17,8 @@ writes no log: its output is stderr only.
 - Get the path from the `log:` line of the error (`error.message` under `--json`); a successful run
   also returns it in the `log` field.
 - The file name holds the UTC time of the start.
-- List the logs, newest first: `ls -t ~/.local/state/werft/logs/` (`$XDG_STATE_HOME/werft/logs/`
-  when that is set, see `state.Root`).
+- List the logs, newest first: `ls -t ~/.local/state/werft/logs/provision-*` (under
+  `$XDG_STATE_HOME/werft/logs/` when that is set, see `state.Root`).
 - The log is the stderr of the run as plain text: `ansi.Strip` removes the terminal escapes.
 - A failed run ends with the line `werft: <error>`. Read the last lines first:
   `tail -n 40 <log>`.
@@ -33,8 +33,6 @@ writes no log: its output is stderr only.
   `another werft run works on <name>`. Find the holder with `lsof ~/.local/state/werft/locks/<name>.lock`.
 - `images.toml` exists after the first `seal`; `werft images --json` reads it. `leases/<id>/`
   exists from `werft lease` until the release or the reap of the lease.
-- `memory-pressure.json` is the document of the last start of `on_memory_pressure`, and its time is the
-  time of that start; `logs/memory-pressure.log` is what the program printed.
 - `evidence/` holds the last screen of each lease that did not boot; see
   [Lease boot evidence](#lease-boot-evidence).
 
