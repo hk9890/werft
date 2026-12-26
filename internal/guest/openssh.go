@@ -166,22 +166,40 @@ func EnsureKey(path string) error {
 
 // PublicKey is the type and base64 of the public half of the key pair at path,
 // without the comment; empty when there is no pair. It fails when the public
-// half is missing or damaged.
+// half is missing or damaged, or belongs to another key. A private half with a
+// passphrase is not compared.
 func PublicKey(path string) (string, error) {
 	pub := path + ".pub"
-	_, privateErr := os.Lstat(path)
-	if _, err := os.Lstat(pub); errors.Is(err, fs.ErrNotExist) && errors.Is(privateErr, fs.ErrNotExist) {
-		return "", nil
+	repair := fmt.Sprintf("make it again with ssh-keygen -y -f %s > %s", Word(path), Word(pub))
+	if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
+		if _, err := os.Lstat(pub); errors.Is(err, fs.ErrNotExist) {
+			return "", nil
+		}
+		repair = "its private half is gone too, so restore both from a backup, or delete this file"
 	}
 	data, err := os.ReadFile(pub)
 	if err != nil {
-		return "", fmt.Errorf("%w; make it again with ssh-keygen -y -f %s > %s", err, Word(path), Word(pub))
+		return "", fmt.Errorf("%w; %s", err, repair)
 	}
-	fields := strings.Fields(string(data))
+	key, ok := keyOf(data)
+	if !ok {
+		return "", fmt.Errorf("%s holds no public key; %s", pub, repair)
+	}
+	if derived, err := exec.Command("ssh-keygen", "-y", "-P", "", "-f", path).Output(); err == nil {
+		if own, _ := keyOf(derived); own != key {
+			return "", fmt.Errorf("%s belongs to another key; %s", pub, repair)
+		}
+	}
+	return key, nil
+}
+
+// keyOf is the type and base64 of the public key line that text starts with.
+func keyOf(text []byte) (key string, ok bool) {
+	fields := strings.Fields(string(text))
 	if len(fields) < 2 || !holdsKey(fields[0], fields[1]) {
-		return "", fmt.Errorf("%s holds no public key; make it again with ssh-keygen -y -f %s > %s", pub, Word(path), Word(pub))
+		return "", false
 	}
-	return fields[0] + " " + fields[1], nil
+	return fields[0] + " " + fields[1], true
 }
 
 // holdsKey says whether text is a whole public key of type kind: the base64 of

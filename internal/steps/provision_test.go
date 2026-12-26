@@ -197,6 +197,9 @@ func TestCloneChecksEveryResetThatCanComeLast(t *testing.T) {
 		{"reset", []recipe.Step{base, clone}, false},
 		{"reset, then one of a family", []recipe.Step{base, data, clone}, true},
 		{"one of a family, then reset", []recipe.Step{data, base, clone}, false},
+		{"two of one family", []recipe.Step{base, data, reset(resetpoint.ProvisionBase, "ubuntu"), clone}, false},
+		{"one of a family, for a clone of it", []recipe.Step{reset(resetpoint.ProvisionBase, "ubuntu"), {Type: "clone", Family: "ubuntu"}}, false},
+		{"one of a family, for a clone of another", []recipe.Step{reset(resetpoint.ProvisionBase, "ubuntu"), {Type: "clone", Family: "omarchy"}}, true},
 	} {
 		err := pipeline.Check(w.newRun(true), steps.FromRecipe(&recipe.Recipe{Steps: tt.steps}))
 		if failure.Is(err, failure.Unsupported) != tt.refused {

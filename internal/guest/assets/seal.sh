@@ -29,8 +29,8 @@ keys=$home/.ssh/authorized_keys
 if [ -f "$keys" ]; then
 	# Every key that werft makes has the comment werft, also one of another
 	# state directory. $2 finds the key when its comment is gone.
-	grep -vE '^[^ ]+ [^ ]+ werft *$' "$keys" >"$keys.werft" || true
-	if [ -n "$2" ]; then grep -vF "$2" "$keys.werft"; else cat "$keys.werft"; fi >"$keys" || true
+	awk -v key="$2" '!(NF == 3 && $3 == "werft") && !(key != "" && index($0, key))' "$keys" >"$keys.werft"
+	cat "$keys.werft" >"$keys"
 	rm -f "$keys.werft"
 fi
 

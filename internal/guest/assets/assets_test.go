@@ -149,6 +149,13 @@ func TestSealTCPFails(t *testing.T) {
 // under the root.
 func runSeal(t *testing.T, dir, werftKey string) {
 	t.Helper()
+	if out, err := trySeal(t, dir, werftKey); err != nil {
+		t.Fatalf("seal.sh: %v\n%s", err, out)
+	}
+}
+
+func trySeal(t *testing.T, dir, werftKey string) ([]byte, error) {
+	t.Helper()
 	for _, d := range []string{"bin", "etc/ssh", "etc/systemd/system", "etc/sudoers.d", "home/tester"} {
 		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
 			t.Fatal(err)
@@ -172,8 +179,23 @@ func runSeal(t *testing.T, dir, werftKey string) {
 	).Replace(assets.Seal)
 	c := exec.Command("sh", "-c", script, "sh", "tester", werftKey)
 	c.Env = append(os.Environ(), "PATH="+filepath.Join(dir, "bin")+":"+os.Getenv("PATH"))
-	if out, err := c.CombinedOutput(); err != nil {
-		t.Fatalf("seal.sh: %v\n%s", err, out)
+	return c.CombinedOutput()
+}
+
+// TestSealFailsWhenItCannotWriteTheKeys: an image with the werft key, or with a
+// cut key file, must not become a stock version.
+func TestSealFailsWhenItCannotWriteTheKeys(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root writes a read-only file")
+	}
+	dir := t.TempDir()
+	keys := filepath.Join(dir, "home/tester/.ssh/authorized_keys")
+	writeFile(t, keys, "ssh-ed25519 AAAAwerft werft\n")
+	if err := os.Chmod(keys, 0o400); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := trySeal(t, dir, ""); err == nil {
+		t.Errorf("seal.sh passed:\n%s", out)
 	}
 }
 
