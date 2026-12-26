@@ -106,3 +106,36 @@ func TestStartDetached(t *testing.T) {
 		t.Error("a program that does not exist started")
 	}
 }
+
+// TestSSHAnswers: werft start types no disk password into a guest whose sshd
+// runs, also when it refuses the werft key.
+func TestSSHAnswers(t *testing.T) {
+	for name, tt := range map[string]struct {
+		ssh  string
+		want bool
+	}{
+		"login":       {"*) exit 0;;", true},
+		"refused key": {"*) echo 'tester@192.0.2.1: Permission denied (publickey).' >&2; exit 255;;", true},
+		"no answer":   {"*) echo 'Connection refused' >&2; exit 255;;", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			lh := newLifecycleHost(t)
+			t.Setenv("XDG_STATE_HOME", t.TempDir())
+			fakeSSH(t, tt.ssh)
+			old := virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.0.2.1", Expiry: 10}
+			lh.fake.AddDHCPLease("default", old)
+			probe := sshAnswers(t.Context(), lh.fake, "vm1")
+			if err := lh.fake.StartDomain("vm1"); err != nil {
+				t.Fatal(err)
+			}
+			if probe() != (name == "login") {
+				t.Error("at the address of the last boot, only a login shows the guest")
+			}
+			old.Expiry = 20
+			lh.fake.AddDHCPLease("default", old)
+			if got := probe(); got != tt.want {
+				t.Errorf("sshAnswers = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

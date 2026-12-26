@@ -87,6 +87,14 @@ boot console, once. It reads the password from the keyring item or the `pass` en
 recorded, else at the terminal. Without a terminal, such as for an agent, the keyring or the GPG
 agent must be unlocked, else the lease fails with `secret_unavailable`.
 
+With `--view`, type nothing in the viewer window while werft waits for the disk prompt. When you opened
+the disk there first, werft sees that the VM answers on SSH and types nothing. The same holds for a
+window that is still open when you run `werft reboot`: werft warns about a virt-viewer window.
+
+On a guest with systemd 255, an SSH server that runs before the disk is open, such as dropbear in the
+initramfs, looks like an open disk to werft when it refuses the key of the lease. werft then types
+nothing, and the lease fails unless somebody opens the disk at the console.
+
 ## Lifetime
 
 ```sh

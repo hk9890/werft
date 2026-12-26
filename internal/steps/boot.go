@@ -6,7 +6,6 @@ import (
 	"bytes"
 	"fmt"
 	"io"
-	"strings"
 	"time"
 
 	"github.com/hk9890/werft/internal/console"
@@ -128,17 +127,24 @@ func boot(r *pipeline.Run) error {
 		}
 		return nil
 	}
+	encrypted := hasLUKSMarker(r, r.Domain)
+	var before []virt.DHCPLease
+	if encrypted {
+		if before, err = virt.DomainLeases(r.H, r.Domain); err != nil {
+			return err
+		}
+	}
 	if err := r.H.StartDomain(r.Domain); err != nil {
 		return err
 	}
 	r.Printf("%s started (headless, no window)", r.Domain)
-	if !hasLUKSMarker(r, r.Domain) {
+	if !encrypted {
 		return nil
 	}
 	_, err = r.OpenDisk(guestboot.Disk{
 		Password:      r.Secret(pipeline.GuestPassword),
 		TypedHint:     fmt.Sprintf("look at its console (%s): an empty disk password prompt means the password went to a screen before the prompt; a prompt again after a 'wrong' or 'No key available' line means the disk refused it; nothing types it twice", ViewerCommand(r.Domain)),
-		Opened:        func() bool { return r.Reach("true") },
+		Opened:        r.DiskOpened(r.User, before),
 		EarlierViewer: r.Host.EarlierViewer,
 	})
 	if failure.Is(err, failure.Timeout) {
@@ -227,5 +233,5 @@ func sshReply(r *pipeline.Run, shell guest.Shell, addr string) (accepted, answer
 	if err == nil {
 		return true, true
 	}
-	return false, strings.Contains(stderr.String(), "Permission denied")
+	return false, guestboot.Answered(false, stderr.String())
 }
