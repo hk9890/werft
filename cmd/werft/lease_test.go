@@ -54,14 +54,14 @@ func TestLeaseText(t *testing.T) {
 	created := time.Date(2026, 11, 3, 10, 0, 0, 0, time.Local)
 	l := lease.Lease{
 		ID: "abc123", Domain: "werft-vm-plain-abc123", Image: "vm", Tier: "plain", Stock: "vm-plain-20261102",
-		Owner: "agent", State: "running", User: "tester", Address: "vsock/3", Key: "/s/leases/abc123/id_ed25519",
+		Owner: "agent", Session: "s-1", State: "running", User: "tester", Address: "vsock/3", Key: "/s/leases/abc123/id_ed25519",
 		SSHConfig: "/s/leases/abc123/ssh_config", SSH: "ssh -F /s/leases/abc123/ssh_config abc123",
 		Created: created, Expiry: created.Add(lease.Lifetime),
 	}
 	var out bytes.Buffer
 	writeLease(&out, l)
 	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
-	for _, want := range []string{"lease: abc123", "owner: agent", "state: running", "user: tester", "address: vsock/3", "key: /s/leases/abc123/id_ed25519",
+	for _, want := range []string{"lease: abc123", "owner: agent", "session: s-1", "state: running", "user: tester", "address: vsock/3", "key: /s/leases/abc123/id_ed25519",
 		"ssh_config: /s/leases/abc123/ssh_config", "created: 2026-11-03 10:00", "expiry: 2026-11-03 14:00"} {
 		if !slices.ContainsFunc(lines, func(line string) bool { return strings.Join(strings.Fields(line), " ") == want }) {
 			t.Errorf("text output lacks %q:\n%s", want, out.String())
@@ -84,6 +84,20 @@ func TestLeaseOwner(t *testing.T) {
 	}
 	if got := leaseOwner("ci"); got != "ci" {
 		t.Errorf("owner with --owner = %q", got)
+	}
+}
+
+func TestLeaseSession(t *testing.T) {
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "")
+	if got := leaseSession(""); got != "" {
+		t.Errorf("session without flag and $CLAUDE_CODE_SESSION_ID = %q, want none", got)
+	}
+	t.Setenv("CLAUDE_CODE_SESSION_ID", "s-1")
+	if got := leaseSession(""); got != "s-1" {
+		t.Errorf("session with $CLAUDE_CODE_SESSION_ID = %q", got)
+	}
+	if got := leaseSession("s-2"); got != "s-2" {
+		t.Errorf("session with --session = %q", got)
 	}
 }
 

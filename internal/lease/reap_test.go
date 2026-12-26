@@ -1,6 +1,7 @@
 package lease_test
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -374,6 +375,31 @@ func TestExtend(t *testing.T) {
 	must(t, err)
 	if !leases[0].Expiry.Equal(got.Expiry) {
 		t.Errorf("List after Extend = %v, want %v", leases[0].Expiry, got.Expiry)
+	}
+}
+
+// TestSessionStaysWithTheLease: List gives the session of a lease, also after
+// an extend, which writes the metadata again. A lease from before the session
+// element has none.
+func TestSessionStaysWithTheLease(t *testing.T) {
+	f := world(t)
+	e := env(t, f, &shell{up: true})
+	l, err := lease.Start(e, record(), lease.Options{Owner: "agent", Session: "s<1>"})
+	must(t, err)
+	if l.Session != "s<1>" {
+		t.Errorf("Start gives the session %q", l.Session)
+	}
+	extended, err := lease.Extend(e, l.ID, time.Hour)
+	must(t, err)
+	defineLease(t, f, "werft-vm-plain-old111", "<werft:owner>agent</werft:owner><werft:state>"+string(e.Dir)+"</werft:state>")
+	leases, err := lease.List(e)
+	must(t, err)
+	got := map[string]string{}
+	for _, l := range leases {
+		got[l.ID] = l.Session
+	}
+	if want := map[string]string{l.ID: "s<1>", "old111": ""}; extended.Session != "s<1>" || !maps.Equal(got, want) {
+		t.Errorf("sessions = %q, after Extend %q; want %q", got, extended.Session, want)
 	}
 }
 

@@ -48,9 +48,14 @@ Rules:
   minutes and run both again.
 
   "vms" has each VM that uses the memory, with its "domain", "state" and
-  "memory_mib", and for a lease its "id", "owner", "created" and "expiry".
-  Never release the lease of another agent to get its memory. An expired
-  lease that is still there after the reap belongs to another state directory.
+  "memory_mib", and for a lease its "id", "owner", "created", "expiry" and
+  "session". An expired lease that is still there after the reap belongs to
+  another state directory.
+
+  Never release the lease of another agent to get its memory. "session" names
+  the session of that agent: when you can send a message to another session,
+  ask the agent whether it still needs the VM. When another agent asks you,
+  release your VM if you no longer need it.
 
   Then lease the VM:
 
@@ -106,6 +111,7 @@ Rules:
     tier        plain or full
     stock       the stock image version
     owner       the --owner flag, else $WERFT_OWNER, else $USER
+    session     the --session flag, else $CLAUDE_CODE_SESSION_ID; can be empty
     state       running, or a libvirt state such as shut off or paused
     user        the login user in the VM
     address     the SSH address: vsock/3 or an IP; empty when not running
@@ -233,8 +239,8 @@ Rules:
     werft --json leases
 
   The leases command lists the leases of this user's state directory:
-  yours and those of other agents that share it, with id, owner, image,
-  tier, state, address and expiry. An expired lease is gone: extend and the
+  yours and those of other agents that share it, with id, owner, session,
+  image, tier, state, address and expiry. An expired lease is gone: extend and the
   commands that use its VM fail with not_found. In the last 10 minutes, these
   commands print a warning on stderr.
 

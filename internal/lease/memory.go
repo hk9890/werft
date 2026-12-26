@@ -43,6 +43,7 @@ type VMMemory struct {
 	MemoryMiB uint64    `json:"memory_mib"`
 	ID        string    `json:"id,omitempty"`
 	Owner     string    `json:"owner,omitempty"`
+	Session   string    `json:"session,omitempty"`
 	Created   time.Time `json:"created,omitzero"`
 	Expiry    time.Time `json:"expiry,omitzero"`
 }
@@ -74,7 +75,7 @@ func ReadMemoryUse(e Env, meminfo string) (MemoryUse, error) {
 		vm := VMMemory{Domain: h.domain, State: h.state.String(), MemoryMiB: h.memory >> 20}
 		for _, l := range leases {
 			if l.Domain == h.domain {
-				vm.ID, vm.Owner, vm.Created, vm.Expiry = l.ID, l.Owner, l.Created, l.Expiry
+				vm.ID, vm.Owner, vm.Session, vm.Created, vm.Expiry = l.ID, l.Owner, l.Session, l.Created, l.Expiry
 			}
 		}
 		m.VMs = append(m.VMs, vm)

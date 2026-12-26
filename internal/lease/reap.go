@@ -27,6 +27,7 @@ func namePattern(prefix string) *regexp.Regexp {
 // record is the werft metadata of a lease domain.
 type record struct {
 	Owner   string `xml:"owner"`
+	Session string `xml:"session"`
 	Created string `xml:"created"`
 	Expiry  string `xml:"expiry"`
 	Stock   string `xml:"stock"`
@@ -77,7 +78,7 @@ func scan(e Env) ([]found, error) {
 		if err := xml.Unmarshal([]byte(text), &r); err != nil {
 			return nil, failure.Wrap(failure.Failed, err, "the lease metadata of %s", d.Name)
 		}
-		f := found{Lease: Lease{ID: m[3], Domain: d.Name, Image: m[1], Tier: m[2], Stock: r.Stock, Owner: r.Owner, state: r.State}, owner: ownership(r.State, e.Dir)}
+		f := found{Lease: Lease{ID: m[3], Domain: d.Name, Image: m[1], Tier: m[2], Stock: r.Stock, Owner: r.Owner, Session: r.Session, state: r.State}, owner: ownership(r.State, e.Dir)}
 		f.Created, _ = time.Parse(time.RFC3339, r.Created)
 		f.Expiry, _ = time.Parse(time.RFC3339, r.Expiry)
 		dir := e.Dir.Lease(f.ID)

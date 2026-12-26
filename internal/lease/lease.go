@@ -68,12 +68,15 @@ const (
 
 // Lease is what an agent gets: how to reach the VM, and until when.
 type Lease struct {
-	ID        string    `json:"id"`
-	Domain    string    `json:"domain"`
-	Image     string    `json:"image"`
-	Tier      string    `json:"tier"`
-	Stock     string    `json:"stock"`
-	Owner     string    `json:"owner"`
+	ID     string `json:"id"`
+	Domain string `json:"domain"`
+	Image  string `json:"image"`
+	Tier   string `json:"tier"`
+	Stock  string `json:"stock"`
+	Owner  string `json:"owner"`
+	// Session is the agent session that made the lease, empty when unknown.
+	// Another agent finds the holder of the VM by it.
+	Session   string    `json:"session"`
 	State     string    `json:"state,omitempty"`
 	User      string    `json:"user"`
 	Address   string    `json:"address"`
@@ -134,7 +137,8 @@ func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, form
 // definition, capped as capMemory does; a zero CPUs keeps the value of the
 // stock definition; a zero Lifetime is Lifetime.
 type Options struct {
-	Owner string
+	Owner   string
+	Session string
 	// Memory is the memory of the VM in bytes.
 	Memory   uint64
 	CPUs     uint
@@ -397,7 +401,7 @@ func reserve(e Env, rec image.Record, o Options, tmpl *libvirtxml.Domain) (Lease
 	now := e.Now().UTC().Truncate(time.Second)
 	l := Lease{
 		ID: id, Domain: e.Prefix + rec.Image + "-" + rec.Tier + "-" + id,
-		Image: rec.Image, Tier: rec.Tier, Stock: rec.Name, Owner: o.Owner, User: rec.User,
+		Image: rec.Image, Tier: rec.Tier, Stock: rec.Name, Owner: o.Owner, Session: o.Session, User: rec.User,
 		Key: filepath.Join(dir, "id_ed25519"), SSHConfig: filepath.Join(dir, "ssh_config"),
 		Created: now, Expiry: now.Add(o.Lifetime), pool: rec.Pool, state: string(e.Dir),
 	}
@@ -570,7 +574,7 @@ func metadata(l Lease, prefix string) string {
 		fmt.Fprintf(&b, "<%slease xmlns:%s=%q>", prefix, strings.TrimSuffix(prefix, ":"), Namespace)
 	}
 	for _, f := range [][2]string{
-		{"owner", l.Owner}, {"created", l.Created.Format(time.RFC3339)},
+		{"owner", l.Owner}, {"session", l.Session}, {"created", l.Created.Format(time.RFC3339)},
 		{"expiry", l.Expiry.Format(time.RFC3339)}, {"stock", l.Stock}, {"state", l.state},
 	} {
 		b.WriteString("<" + prefix + f[0] + ">")

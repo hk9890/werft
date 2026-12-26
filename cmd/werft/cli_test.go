@@ -194,7 +194,7 @@ func TestHelpJSONMarksTheAgentSurface(t *testing.T) {
 // be in userFlags, or the hook needs an owner rule for it first.
 func TestOwnerCommandFlags(t *testing.T) {
 	for name, want := range map[string][]string{
-		"lease":   {"cpus", "desktop", "for", "memory", "owner", "stock", "tier", "view"},
+		"lease":   {"cpus", "desktop", "for", "memory", "owner", "session", "stock", "tier", "view"},
 		"extend":  {"for"},
 		"release": {"owner"},
 	} {

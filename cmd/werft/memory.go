@@ -46,9 +46,9 @@ func (c *cli) cmdMemory(args []string) error {
 			return
 		}
 		_, _ = fmt.Fprintln(w)
-		_, _ = fmt.Fprintln(tw, "VM\tSTATE\tMIB\tLEASE\tOWNER\tCREATED\tEXPIRY")
+		_, _ = fmt.Fprintln(tw, "VM\tSTATE\tMIB\tLEASE\tOWNER\tCREATED\tEXPIRY\tSESSION")
 		for _, v := range m.VMs {
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\n", v.Domain, v.State, v.MemoryMiB, orDash(v.ID), orDash(v.Owner), timeText(v.Created), timeText(v.Expiry))
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%d\t%s\t%s\t%s\t%s\t%s\n", v.Domain, v.State, v.MemoryMiB, orDash(v.ID), orDash(v.Owner), timeText(v.Created), timeText(v.Expiry), orDash(v.Session))
 		}
 		_ = tw.Flush()
 	})
