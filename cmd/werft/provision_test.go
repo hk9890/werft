@@ -61,6 +61,7 @@ func TestPrepareRecipe(t *testing.T) {
 }
 
 func TestProvisionKeyNeedsAUSBPassthroughStep(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
 	recipe := filepath.Join(t.TempDir(), "recipe.toml")
 	if err := os.WriteFile(recipe, []byte("[[steps]]\ntype = \"snapshot\"\nlabel = \"x\"\n"), 0o600); err != nil {
 		t.Fatal(err)

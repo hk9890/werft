@@ -95,7 +95,10 @@ func Resize(d *libvirtxml.Domain, memory uint64, cpus uint) error {
 			return fmt.Errorf("domain %s has a maxMemory for memory hotplug", d.Name)
 		}
 		kib := uint(memory >> 10)
-		d.Memory = &libvirtxml.DomainMemory{Value: kib, Unit: "KiB"}
+		if d.Memory == nil {
+			d.Memory = &libvirtxml.DomainMemory{}
+		}
+		d.Memory.Value, d.Memory.Unit = kib, "KiB"
 		if d.CurrentMemory != nil {
 			d.CurrentMemory = &libvirtxml.DomainCurrentMemory{Value: kib, Unit: "KiB"}
 		}

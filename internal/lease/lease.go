@@ -46,6 +46,10 @@ const (
 	MinDesktopLifetime = 30 * time.Minute
 	// MaxLifetime caps the lifetime at lease time; werft extend adds more.
 	MaxLifetime = 24 * time.Hour
+	// Memory is the most memory a lease without --memory gets, unless its
+	// stock definition cannot be resized (capMemory): the memory of all VMs
+	// is limited, so a lease takes little by default.
+	Memory = 4 << 30
 	// MinMemory is the least memory werft lease --memory gives a VM. It
 	// catches a size given in GiB where MiB is meant.
 	MinMemory = 256 << 20
@@ -125,8 +129,9 @@ type Env struct {
 
 func (e Env) printf(format string, args ...any) { _, _ = fmt.Fprintf(e.Out, format+"\n", args...) }
 
-// Options are the choices of werft lease. A zero Memory or CPUs keeps the
-// value of the stock definition; a zero Lifetime is Lifetime.
+// Options are the choices of werft lease. A zero Memory is that of the stock
+// definition, capped as capMemory does; a zero CPUs keeps the value of the
+// stock definition; a zero Lifetime is Lifetime.
 type Options struct {
 	Owner string
 	// Memory is the memory of the VM in bytes.
@@ -183,6 +188,9 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	if err != nil {
 		return Lease{}, failure.Wrap(failure.Failed, err, "the domain definition of %s", rec.Name)
 	}
+	if o.Memory == 0 {
+		capMemory(tmpl)
+	}
 	if err := domxml.Resize(tmpl, o.Memory, o.CPUs); err != nil {
 		return Lease{}, failure.Wrap(failure.Unsupported, err, "set the memory or the vCPUs of a lease of %s", rec.Name)
 	}
@@ -238,6 +246,15 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	e.printf("Logging %s in to the desktop of %s", l.User, l.Domain)
 	r.SetSecret(pipeline.GuestPassword, guestPassword)
 	return l, steps.Desktop(r)
+}
+
+// capMemory gives d at most the constant Memory. A d that Resize refuses keeps its size:
+// --memory cannot change it either, so an error would leave no way to lease
+// it.
+func capMemory(d *libvirtxml.Domain) {
+	if n, err := domxml.Memory(d); err == nil && n > Memory {
+		_ = domxml.Resize(d, Memory, 0)
+	}
 }
 
 // desktopFile is there when lease id was made with Desktop: Reboot then waits

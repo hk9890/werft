@@ -30,8 +30,9 @@ werft lease ubuntu-26-04 --stock ubuntu-26-04-plain-20261102   # an older stock 
 werft lease ubuntu-26-04 --owner agent-7                       # label the lease
 ```
 
-- Without `--memory` (MiB, at least 256) and `--cpus`, the lease has the memory and vCPUs of its
-  stock image.
+- Without `--memory` (MiB, at least 256), the lease has the memory of its stock image, but at most
+  4096 MiB. An image whose definition has NUMA cells or a `maxMemory` keeps its memory.
+- Without `--cpus`, the lease has the vCPUs of its stock image.
 - Without `--stock`, the lease takes the newest version of the image and tier. The version you name
   must be of that image. Without `--tier`, the lease takes the tier of that version.
 - The owner is `--owner`, else `$WERFT_OWNER`, else `$USER`. It is a label: `werft release <id>`

@@ -200,6 +200,44 @@ func TestStartWithOptions(t *testing.T) {
 	}
 }
 
+// TestStartDefaultMemory: without Options.Memory, a lease has the memory of
+// its stock definition, at most lease.Memory. A definition that cannot be
+// resized keeps its memory. Control: Options.Memory gives more than
+// lease.Memory.
+func TestStartDefaultMemory(t *testing.T) {
+	const small = "<memory unit='MiB'>1024</memory>"
+	for _, tt := range []struct {
+		name, memory string
+		asked, want  uint64
+	}{
+		{"a smaller stock definition", small, 0, 1 << 30},
+		{"a larger stock definition", "<memory unit='GiB'>8</memory><currentMemory unit='GiB'>8</currentMemory>", 0, lease.Memory},
+		{"a stock definition with maxMemory", "<maxMemory slots='2' unit='GiB'>16</maxMemory><memory unit='GiB'>8</memory>", 0, 8 << 30},
+		{"control: more memory asked", "<memory unit='GiB'>8</memory>", 6 << 30, 6 << 30},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := world(t)
+			rec := record()
+			if !strings.Contains(rec.Domain, small) {
+				t.Fatalf("the stock definition lacks %s", small)
+			}
+			rec.Domain = strings.Replace(rec.Domain, small, tt.memory, 1)
+			l, err := lease.Start(env(t, f, &shell{up: true}), rec, lease.Options{Owner: "agent", Memory: tt.asked})
+			must(t, err)
+			text, err := f.DomainXML(l.Domain, false)
+			must(t, err)
+			d, err := domxml.Parse(text)
+			must(t, err)
+			if n, err := domxml.Memory(d); err != nil || n != tt.want {
+				t.Errorf("memory = %d, %v; want %d", n, err, tt.want)
+			}
+			if c := d.CurrentMemory; c != nil && uint64(c.Value)<<10 != tt.want {
+				t.Errorf("current memory = %d %s, want %d bytes", c.Value, c.Unit, tt.want)
+			}
+		})
+	}
+}
+
 // TestStartAdmitsTheRequestedMemory: admission counts the memory of
 // Options, not that of the stock definition. Control: the same host admits
 // a lease with the memory of the stock definition.

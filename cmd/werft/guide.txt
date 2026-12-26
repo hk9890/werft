@@ -45,9 +45,9 @@ Rules:
   If the call was killed or its output is lost, find your lease by its
   owner in the output of werft --json leases and release it.
 
-  The default tier is plain. The VM gets the memory, the vCPUs and the
-  stock version of the newest stock image, and lives 4 hours. Change them
-  with these flags:
+  The default tier is plain. The VM gets the vCPUs and the stock version of
+  the newest stock image and at most 4096 MiB of memory, and lives 4 hours.
+  Change them with these flags:
 
     werft --json lease ubuntu-26-04 --owner <your-name> --memory 8192 --cpus 4 --for 2h
     werft --json lease ubuntu-26-04 --owner <your-name> --stock ubuntu-26-04-plain-20261102
@@ -55,8 +55,9 @@ Rules:
   --memory is in MiB, at least 256. --cpus is at least 1. --for is from
   15m to 24h. --stock takes a "name" of werft --json images; it must be of
   the image you lease. Without --tier, the lease takes the tier of that
-  version; with --tier, the version must be of that tier. More memory can
-  fail with no_capacity.
+  version; with --tier, the version must be of that tier. All VMs of
+  the host share a memory limit: take more memory only when your task needs
+  it, such as a large build. More memory can fail with no_capacity.
 
   A lease runs headless, and by default no user is logged in to its
   desktop: an Ubuntu lease shows the login screen. When you test a desktop
