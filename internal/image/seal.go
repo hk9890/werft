@@ -20,10 +20,9 @@ import (
 	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/guest/assets"
-	"github.com/hk9890/werft/internal/pipeline"
+	"github.com/hk9890/werft/internal/guestboot"
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/secret"
-	"github.com/hk9890/werft/internal/steps"
 	"github.com/hk9890/werft/internal/virt"
 )
 
@@ -431,31 +430,22 @@ func (s *Seal) loginCredentials(key string) []domxml.Credential {
 // every lease of the image would share them. It fills in the guest facts of
 // rec.
 func (s *Seal) seal(e Env, rec *Record, password string) error {
-	r := (&pipeline.Run{Ctx: e.Ctx, Sleep: e.Sleep}).Init()
+	b := (&guestboot.Session{Ctx: e.Ctx, Sleep: e.Sleep, H: e.H, Shell: e.Shell, Out: e.Out, Domain: rec.Name}).Init()
 	e.printf("Booting %s to seal it (headless, no window)", rec.Name)
 	if err := e.H.StartDomain(rec.Name); err != nil {
 		return err
 	}
 	if s.LUKS {
-		if err := steps.TypeDiskPassword(r.Ctx, e.H, rec.Name, password, r.Sleep, e.Out); err != nil {
+		if _, err := b.OpenDisk(guestboot.Disk{Password: password, TypedHint: guestboot.RefusedPassword(s.BuildVM)}); err != nil {
 			return err
 		}
 	}
-	var said string
-	addr, err := s.rootAddr(e, r, rec.Name)
+	addr, err := s.rootAddr(b)
 	if err != nil && !s.tcp {
 		return err
 	}
 	if err == nil {
-		err = r.PollLogin(bootTimeout, "no SSH answer from "+rec.Name+" at "+addr.Host, func() bool {
-			var stderr bytes.Buffer
-			ok := e.Shell.Run(r.Ctx, addr, "true", nil, io.Discard, &stderr) == nil
-			said = guest.LastLine(stderr.String())
-			return ok
-		})
-		if failure.Is(err, failure.Timeout) && said != "" {
-			err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
-		}
+		err = b.WaitLogin(bootTimeout, "no SSH answer from "+rec.Name+" at "+addr.Host, func() (bool, string) { return b.Login(addr) })
 		if s.tcp && failure.Is(err, failure.Timeout) {
 			err = failure.Wrap(failure.Timeout, err, "a systemd 255 guest must allow root key login (PermitRootLogin) and hold SSH host keys at the reset point '%s' of %s", s.Label, s.BuildVM)
 		}
@@ -464,14 +454,11 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 		err = failure.Wrap(failure.Timeout, err, "the reset point '%s' of %s records no systemd version; %s, so seal can check it before the copy",
 			s.Label, s.BuildVM, s.recordSystemd())
 	}
-	if s.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
-		err = failure.Wrap(failure.Timeout, err, "the disk can have refused the typed password, and nothing types it twice; check the disk password of %s", s.BuildVM)
-	}
 	if err != nil {
 		return err
 	}
 	if rec.Family, err = e.Families.Detect(func(cmd string) (bool, error) {
-		held, err := guest.Holds(e.Shell.Run(r.Ctx, addr, cmd, nil, io.Discard, io.Discard))
+		held, err := guest.Holds(e.Shell.Run(b.Ctx, addr, cmd, nil, io.Discard, io.Discard))
 		if err != nil {
 			return false, failure.Wrap(failure.Failed, err, "could not run the family probes in %s", rec.Name)
 		}
@@ -481,14 +468,14 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 	}
 	e.printf("Removing the machine-id, hostname and SSH host keys of %s; it powers off after", rec.Name)
 	var out bytes.Buffer
-	if err := e.Shell.Run(r.Ctx, addr, s.script(e), nil, &out, e.Out); err != nil {
+	if err := e.Shell.Run(b.Ctx, addr, s.script(e), nil, &out, e.Out); err != nil {
 		return failure.Wrap(failure.Failed, err, "the seal script failed in %s", rec.Name)
 	}
 	if rec.Systemd, err = systemdFact(out.String()); err != nil {
 		return err
 	}
 	var stateErr error
-	err = r.Poll(shutdownTimeout, 2*time.Second, rec.Name+" did not power off", func() bool {
+	err = b.Poll(shutdownTimeout, 2*time.Second, rec.Name+" did not power off", func() bool {
 		var state virt.State
 		state, stateErr = e.H.DomainState(rec.Name)
 		return stateErr != nil || state == virt.StateShutOff
@@ -517,29 +504,18 @@ func (s *Seal) script(e Env) string {
 	return guest.ScriptCommand(assets.Seal, e.User, e.WerftKey)
 }
 
-// rootAddr is where the seal logs in: the vsock CID, or on a systemd 255
-// guest the IPv4 DHCP lease of its new MAC. Known limit: it keeps the first
-// DHCP lease of a guest that takes a second one during boot.
-func (s *Seal) rootAddr(e Env, r *pipeline.Run, name string) (guest.Addr, error) {
-	if !s.tcp {
-		host, err := virt.VsockAddress(e.H, name)
-		return guest.Addr{User: "root", Host: host}, err
+// rootAddr is where the seal logs in: over vsock, or at the DHCP address of a
+// systemd 255 guest.
+func (s *Seal) rootAddr(b *guestboot.Session) (guest.Addr, error) {
+	systemd := guest.VsockSystemd
+	if s.tcp {
+		systemd = guest.TCPSystemd
 	}
-	e.printf("Waiting up to %v for a DHCP lease of %s", bootTimeout, name)
-	var ip string
-	err := r.Poll(bootTimeout, 2*time.Second, "no DHCP lease for "+name, func() bool {
-		if _, ips := virt.DomainAddresses(e.H, name); len(ips) > 0 {
-			ip = ips[0]
-		}
-		return ip != ""
-	})
-	if failure.Is(err, failure.Timeout) {
-		return guest.Addr{}, failure.Wrap(failure.Timeout, err, "the guest of %s at '%s' must have its own DHCP configuration for a new MAC; seal cannot give it one on this boot", s.BuildVM, s.Label)
+	host, err := b.WaitAddress(bootTimeout, systemd, nil)
+	if s.tcp && failure.Is(err, failure.Timeout) {
+		err = failure.Wrap(failure.Timeout, err, "the guest of %s at '%s' must have its own DHCP configuration for a new MAC; seal cannot give it one on this boot", s.BuildVM, s.Label)
 	}
-	if err != nil {
-		return guest.Addr{}, err
-	}
-	return guest.Addr{User: "root", Host: ip}, nil
+	return guest.Addr{User: "root", Host: host}, err
 }
 
 // systemdFact reads the systemd version the seal script prints.
