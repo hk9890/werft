@@ -74,7 +74,7 @@ func TestLeaseDropsFileConsole(t *testing.T) {
 // TestResize: memory and vCPUs reach the definition, current memory and
 // the CPU topology included; the placement stays. Zero keeps a value.
 func TestResize(t *testing.T) {
-	const stock = `<domain type='kvm'><name>s</name><memory unit='KiB'>2097152</memory><currentMemory unit='KiB'>2097152</currentMemory>
+	const stock = `<domain type='kvm'><name>s</name><memory unit='KiB' dumpCore='off'>2097152</memory><currentMemory unit='KiB'>2097152</currentMemory>
 <vcpu placement='static'>2</vcpu><cpu mode='host-passthrough'><topology sockets='1' dies='1' cores='2' threads='1'/></cpu></domain>`
 	d, err := domxml.Parse(stock)
 	if err != nil {
@@ -85,6 +85,9 @@ func TestResize(t *testing.T) {
 	}
 	if n, err := domxml.Memory(d); err != nil || n != 8<<30 {
 		t.Errorf("memory = %d, %v; want 8 GiB", n, err)
+	}
+	if d.Memory.DumpCore != "off" {
+		t.Errorf("dumpCore = %q, want off: the guest memory would go into a core dump of the host", d.Memory.DumpCore)
 	}
 	if c := d.CurrentMemory; c == nil || c.Value != 8<<20 || c.Unit != "KiB" {
 		t.Errorf("current memory = %+v, want 8 GiB", c)
