@@ -16,8 +16,9 @@ import (
 type MemoryUse struct {
 	Host HostMemory `json:"host"`
 	// LimitMiB is the memory all VMs together can have when a lease starts,
-	// UsedMiB what the VMs have, and FreeMiB the rest: the numbers that
-	// werft lease admits by.
+	// UsedMiB what the VMs have, and FreeMiB the rest. werft lease admits by
+	// the same numbers, but reaps the expired leases first, so it can find
+	// more free.
 	LimitMiB uint64     `json:"limit_mib"`
 	UsedMiB  uint64     `json:"used_mib"`
 	FreeMiB  uint64     `json:"free_mib"`
