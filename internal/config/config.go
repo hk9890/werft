@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,9 +20,10 @@ import (
 type Config struct {
 	// Pool is the libvirt storage pool for stock images and lease overlays.
 	Pool string `toml:"pool"`
-	// MemoryBudgetMiB is the free host memory, in MiB, that werft lease
-	// leaves: a lease that would take free memory below it fails.
-	MemoryBudgetMiB uint64 `toml:"memory_budget_mib"`
+	// MaxVMMemoryMiB is the memory, in MiB, that all VMs of the host together
+	// can have when werft lease adds one. 0 means that the file does not set
+	// it; lease.Env.MaxVMMemory says what then holds.
+	MaxVMMemoryMiB uint64 `toml:"max_vm_memory_mib"`
 	// Recipe is the provision recipe of every build VM that Recipes does not
 	// name.
 	Recipe string `toml:"recipe"`
@@ -106,7 +108,7 @@ func (c Config) RecipeFor(vm string) string {
 func (c Config) PoolPath() string { return filepath.Join("/var/lib/libvirt/images", c.Pool) }
 
 func Default() Config {
-	return Config{Pool: "werft", MemoryBudgetMiB: 4096, UserKey: "~/.ssh/id_ed25519", Families: builtinFamilies()}
+	return Config{Pool: "werft", UserKey: "~/.ssh/id_ed25519", Families: builtinFamilies()}
 }
 
 // Path is $XDG_CONFIG_HOME/werft/config.toml, else ~/.config/werft/config.toml.
@@ -142,6 +144,11 @@ func Load(path string) (Config, error) {
 	}
 	if c.Pool == "" {
 		return Config{}, fmt.Errorf("read %s: pool is empty", path)
+	}
+	// The decoder turns a negative number into a huge one, and the size in
+	// bytes must fit too.
+	if md.IsDefined("max_vm_memory_mib") && (c.MaxVMMemoryMiB == 0 || c.MaxVMMemoryMiB > math.MaxUint64>>20) {
+		return Config{}, fmt.Errorf("read %s: max_vm_memory_mib is not a size in MiB of at least 1; set one or leave the key out", path)
 	}
 	for _, name := range c.Families.Names() {
 		f := c.Families[name]

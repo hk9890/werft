@@ -412,10 +412,10 @@ func TestLeaseCommandArguments(t *testing.T) {
 	}
 }
 
-// stockHost is a lifecycle host with 8 GiB of memory, memory_budget_mib
-// budget in config.toml, and the stock image of imagesTOML with a domain
+// stockHost is a lifecycle host with 8 GiB of memory, max_vm_memory_mib
+// limit in config.toml, and the stock image of imagesTOML with a domain
 // definition of 2 GiB.
-func stockHost(t *testing.T, budget int) *lifecycleHost {
+func stockHost(t *testing.T, limit int) *lifecycleHost {
 	t.Helper()
 	state, config := t.TempDir(), t.TempDir()
 	t.Setenv("XDG_STATE_HOME", state)
@@ -432,7 +432,7 @@ func stockHost(t *testing.T, budget int) *lifecycleHost {
 	}
 	for path, content := range map[string]string{
 		filepath.Join(state, "werft", "images.toml"):  imagesTOML + "domain = \"<domain type='kvm'><name>ubuntu-26-04</name><memory unit='GiB'>2</memory></domain>\"\n",
-		filepath.Join(config, "werft", "config.toml"): fmt.Sprintf("memory_budget_mib = %d\n", budget),
+		filepath.Join(config, "werft", "config.toml"): fmt.Sprintf("max_vm_memory_mib = %d\n", limit),
 	} {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			t.Fatal(err)
@@ -469,23 +469,23 @@ func noCapacity(t *testing.T, lh *lifecycleHost, args []string, want ...string) 
 	}
 }
 
-// TestLeaseOverTheBudget: memory_budget_mib in config.toml reaches the
+// TestLeaseOverTheLimit: max_vm_memory_mib in config.toml reaches the
 // admission of werft lease, and a lease over it exits 6 with kind
 // no_capacity, before it makes a volume or a domain.
-func TestLeaseOverTheBudget(t *testing.T) {
-	lh := stockHost(t, 7168)
-	noCapacity(t, lh, []string{"lease", "ubuntu-26-04"}, "the lease needs 2048 MiB", "keeps 7168 MiB")
+func TestLeaseOverTheLimit(t *testing.T) {
+	lh := stockHost(t, 1024)
+	noCapacity(t, lh, []string{"lease", "ubuntu-26-04"}, "the lease needs 2048 MiB", "at most 1024 MiB")
 }
 
 // TestLeaseMemoryReachesAdmission: with --memory, admission counts the
 // requested memory, also for a stock version that --stock names. Control:
-// the 2 GiB of the stock definition fit the same budget, so the refusal
+// the 2 GiB of the stock definition fit the same limit, so the refusal
 // comes from the flag.
 func TestLeaseMemoryReachesAdmission(t *testing.T) {
-	lh := stockHost(t, 5120)
-	noCapacity(t, lh, []string{"lease", "ubuntu-26-04", "--memory", "4096"}, "the lease needs 4096 MiB", "keeps 5120 MiB")
+	lh := stockHost(t, 3072)
+	noCapacity(t, lh, []string{"lease", "ubuntu-26-04", "--memory", "4096"}, "the lease needs 4096 MiB", "at most 3072 MiB")
 	noCapacity(t, lh, []string{"lease", "--stock", "ubuntu-26-04-plain-20261102", "--memory", "4096", "ubuntu-26-04"}, "the lease needs 4096 MiB")
-	lh = stockHost(t, 6144)
+	lh = stockHost(t, 2048)
 	noCapacity(t, lh, []string{"lease", "ubuntu-26-04", "--memory", "4096"}, "the lease needs 4096 MiB")
 	lh.fake.FailOn("CreateVolume", failure.New(failure.Failed, "control: past admission"))
 	if r := lh.run("--json", "lease", "ubuntu-26-04"); !strings.Contains(r.stdout, "control: past admission") {
@@ -498,7 +498,7 @@ func TestLeaseMemoryReachesAdmission(t *testing.T) {
 // 3, and one of another image, or of another tier than an explicit --tier,
 // exits 2.
 func TestLeaseOptionArguments(t *testing.T) {
-	lh := stockHost(t, 0)
+	lh := stockHost(t, 8192)
 	before := len(lh.fake.Calls())
 	for _, tt := range []struct {
 		args []string
@@ -531,7 +531,7 @@ func TestLeaseOptionArguments(t *testing.T) {
 // leases that version, in a domain of tier full. The start fails, and so
 // does the undefine, so the defined domain stays for the test to read.
 func TestLeaseStockGivesTheTier(t *testing.T) {
-	lh := stockHost(t, 0)
+	lh := stockHost(t, 8192)
 	saved := guestEnsureKey
 	guestEnsureKey = func(path string) error { return os.WriteFile(path+".pub", []byte("ssh-ed25519 AAAA test"), 0o600) }
 	t.Cleanup(func() { guestEnsureKey = saved })
@@ -587,7 +587,7 @@ func TestLeaseStockGivesTheTier(t *testing.T) {
 // defined domain stays for the test to read. Control: without the flags,
 // the lease has the newest version and the default lifetime.
 func TestLeaseOptionsReachTheDomain(t *testing.T) {
-	lh := stockHost(t, 0)
+	lh := stockHost(t, 8192)
 	setClock(t, time.Date(2026, 11, 3, 10, 0, 0, 0, time.UTC))
 	saved := guestEnsureKey
 	guestEnsureKey = func(path string) error { return os.WriteFile(path+".pub", []byte("ssh-ed25519 AAAA test"), 0o600) }
@@ -679,7 +679,7 @@ func TestLeaseOptionsReachTheDomain(t *testing.T) {
 // it makes a volume or a domain. Here the keyring has no item, so the lease
 // fails with secret_unavailable and names the item of the recipe.
 func TestLeaseDesktopReadsTheRecipeGuestPassword(t *testing.T) {
-	lh := stockHost(t, 0)
+	lh := stockHost(t, 8192)
 	config := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "werft")
 	recipe := filepath.Join(config, "recipe.toml")
 	if err := os.WriteFile(recipe, []byte("[guest_password]\nkeyring = { service = \"werft\", username = \"tester\" }\n"), 0o600); err != nil {
@@ -704,7 +704,7 @@ func TestLeaseDesktopReadsTheRecipeGuestPassword(t *testing.T) {
 // werft sealed, with no [families.omarchy] in config.toml, fails --desktop
 // with exit 9 before it makes a volume or a domain.
 func TestLeaseDesktopOfAFamilyWithoutConfig(t *testing.T) {
-	lh := stockHost(t, 0)
+	lh := stockHost(t, 8192)
 	catalog := filepath.Join(os.Getenv("XDG_STATE_HOME"), "werft", "images.toml")
 	old, err := os.ReadFile(catalog)
 	if err != nil {
@@ -794,7 +794,7 @@ func TestStartWritesTheNewAddressOfALease(t *testing.T) {
 // 255 reads the guest password where the recipe says, as on a later
 // systemd, before it makes a volume or a domain.
 func TestLeaseDesktopAt255ReadsTheRecipeGuestPassword(t *testing.T) {
-	lh := stockHost(t, 0)
+	lh := stockHost(t, 8192)
 	images := filepath.Join(os.Getenv("XDG_STATE_HOME"), "werft", "images.toml")
 	content, err := os.ReadFile(images)
 	if err != nil {

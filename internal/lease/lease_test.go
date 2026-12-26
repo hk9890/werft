@@ -205,9 +205,8 @@ func TestStartWithOptions(t *testing.T) {
 // a lease with the memory of the stock definition.
 func TestStartAdmitsTheRequestedMemory(t *testing.T) {
 	f := world(t)
-	f.TotalMemory = 4<<30 + 2<<30 - 1
 	e := env(t, f, &shell{up: true})
-	e.MemoryBudget = 4 << 30
+	e.MaxVMMemory = 2<<30 - 1
 	_, err := lease.Start(e, record(), lease.Options{Owner: "agent", Memory: 2 << 30})
 	if !failure.Is(err, failure.NoCapacity) || !strings.Contains(err.Error(), "lease needs 2048 MiB") {
 		t.Fatalf("Start with 2 GiB = %v, want no_capacity for 2048 MiB", err)
@@ -360,14 +359,15 @@ func domainOf(name, mem string, lease bool) string {
 	return "<domain type='kvm'><name>" + name + "</name><memory unit='MiB'>" + mem + "</memory>" + meta + "</domain>"
 }
 
-// TestStartAdmits: a lease that would take the host memory, less the memory
-// of every running domain and every lease domain, below the budget fails
-// with no_capacity and changes nothing; so does a lease on a full pool.
-// Controls: a shut-off domain that is no lease holds no memory, and a lease
-// that leaves exactly the budget starts. The checks and the define run
-// under the global lock.
+// TestStartAdmits: a lease that would take the memory of every running
+// domain and every lease domain over MaxVMMemory fails with no_capacity and
+// changes nothing; so does a lease on a full pool. Without MaxVMMemory, the
+// limit is the host memory less HostReserve, and it is never more than the
+// host has. Controls: a shut-off domain that is no lease holds no memory,
+// and a lease that reaches exactly the limit starts. The checks and the
+// define run under the global lock.
 func TestStartAdmits(t *testing.T) {
-	const budget = 4 << 30
+	const host = 32 << 30
 	const need = 1 << 30 // the memory of stockDomain
 	define := func(name, mem string, lease, start bool) func(*testing.T, *virttest.Fake) {
 		return func(t *testing.T, f *virttest.Fake) {
@@ -381,17 +381,21 @@ func TestStartAdmits(t *testing.T) {
 	tests := []struct {
 		name      string
 		total     uint64
+		max       uint64
 		pool      uint64
 		setup     func(*testing.T, *virttest.Fake)
 		wantError bool
 	}{
-		{"memory below the budget", budget + need - 1, 100 << 30, nil, true},
-		{"less memory than the lease", need - 1, 100 << 30, nil, true},
-		{"a running domain counts", budget + need + 2<<30 - 1, 100 << 30, define("build", "2048", false, true), true},
-		{"a lease defined but not started counts", budget + need + 2<<30 - 1, 100 << 30, define("werft-vm-plain-other1", "2048", true, false), true},
-		{"pool full", budget + need, lease.MinPoolFree - 1, nil, true},
-		{"control: a shut-off domain holds nothing", budget + need, 100 << 30, define("build", "2048", false, false), false},
-		{"control: exactly the budget left", budget + need, 100 << 30, nil, false},
+		{"over the limit", host, need - 1, 100 << 30, nil, true},
+		{"a limit above the host memory", need - 1, host, 100 << 30, nil, true},
+		{"no limit set, into the reserve", lease.HostReserve + need - 1, 0, 100 << 30, nil, true},
+		{"no limit set, less than the reserve", lease.HostReserve - 1, 0, 100 << 30, nil, true},
+		{"a running domain counts", host, need + 2<<30 - 1, 100 << 30, define("build", "2048", false, true), true},
+		{"a lease defined but not started counts", host, need + 2<<30 - 1, 100 << 30, define("werft-vm-plain-other1", "2048", true, false), true},
+		{"pool full", host, need, lease.MinPoolFree - 1, nil, true},
+		{"control: a shut-off domain holds nothing", host, need, 100 << 30, define("build", "2048", false, false), false},
+		{"control: exactly the limit", host, need, 100 << 30, nil, false},
+		{"control: no limit set, exactly the reserve left", lease.HostReserve + need, 0, 100 << 30, nil, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -402,7 +406,7 @@ func TestStartAdmits(t *testing.T) {
 				tt.setup(t, f)
 			}
 			e := env(t, f, &shell{up: true})
-			e.MemoryBudget = budget
+			e.MaxVMMemory = tt.max
 			var locked []string
 			e.Global = func() (func(), error) {
 				start := len(f.Calls())
@@ -436,20 +440,19 @@ func TestStartAdmits(t *testing.T) {
 
 // TestStartAdmitsInSequence: the memory of an admitted lease counts for the
 // next admission, though the guest has not touched it yet. With room for one
-// lease above the budget, the first lease starts and the second fails with
+// lease under the limit, the first lease starts and the second fails with
 // no_capacity; the message names what helps.
 func TestStartAdmitsInSequence(t *testing.T) {
 	f := world(t)
-	f.TotalMemory = 4<<30 + 1<<30 + 1<<29
 	e := env(t, f, &shell{up: true})
-	e.MemoryBudget = 4 << 30
+	e.MaxVMMemory = 1<<30 + 1<<29
 	_, err := lease.Start(e, record(), lease.Options{Owner: "agent"})
 	must(t, err)
 	_, err = lease.Start(e, record(), lease.Options{Owner: "agent"})
 	if !failure.Is(err, failure.NoCapacity) {
 		t.Fatalf("second Start = %v, want kind no_capacity", err)
 	}
-	for _, want := range []string{"host has 5632 MiB", "domains hold 1024 MiB", "lease needs 1024 MiB", "keeps 4096 MiB", "release a lease, stop a VM, or lower memory_budget_mib"} {
+	for _, want := range []string{"VMs hold 1024 MiB", "lease needs 1024 MiB", "at most 1536 MiB", "release a lease of yours", "max_vm_memory_mib"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("no_capacity message lacks %q: %v", want, err)
 		}
