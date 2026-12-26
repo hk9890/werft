@@ -128,8 +128,8 @@ func TestSSHAnswers(t *testing.T) {
 			if err := lh.fake.StartDomain("vm1"); err != nil {
 				t.Fatal(err)
 			}
-			if probe() {
-				t.Error("the machine at the address of the last boot counts as the guest")
+			if probe() != (name == "login") {
+				t.Error("at the address of the last boot, only a login shows the guest")
 			}
 			old.Expiry = 20
 			lh.fake.AddDHCPLease("default", old)

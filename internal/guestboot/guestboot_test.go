@@ -104,16 +104,23 @@ func TestDiskOpenedAsksOnlyTheGuest(t *testing.T) {
 	if s.DiskOpened("tester", []virt.DHCPLease{old})() {
 		t.Error("the machine at the address of the last boot counts as the guest")
 	}
+	s.Shell = sshd{}
+	if !s.DiskOpened("tester", []virt.DHCPLease{old})() {
+		t.Error("a login at the lease of a resumed guest is no answer")
+	}
+	s.Shell = sshd{errors.New("Permission denied (publickey).")}
 	renewed := old
 	renewed.Expiry = 20
 	f.AddDHCPLease("default", renewed)
 	if !s.DiskOpened("tester", []virt.DHCPLease{old})() {
 		t.Error("sshd at the renewed lease is no answer")
 	}
-	s = session(running(t, "<vsock model='virtio'><cid auto='yes'/></vsock>"))
-	s.Shell = sshd{}
+	f = running(t, "<vsock model='virtio'><cid auto='yes'/></vsock>")
+	f.FailOn("DHCPLeases", failure.New(failure.Failed, "lost the network"))
+	s = session(f)
+	s.Shell = sshd{errors.New("Permission denied (publickey).")}
 	if !s.DiskOpened("tester", nil)() {
-		t.Error("a login over vsock is no answer")
+		t.Error("sshd over vsock is no answer when the leases cannot be read")
 	}
 }
 

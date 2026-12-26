@@ -220,24 +220,23 @@ func Answered(ok bool, said string) bool {
 }
 
 // DiskOpened makes the Opened probe of a build VM: whether sshd of the domain
-// answers a login of user, over vsock or at a DHCP lease that is not in before,
-// the leases from before the start. Another machine can have the address of an
-// older lease by now, and its sshd says nothing about the disk.
+// answers a login of user, over vsock or at a DHCP lease. before are the leases
+// from before the start. Another machine can have the address of one of them by
+// now, so a refusal there says nothing, and only a login counts: a domain that
+// resumes from a managed save does not renew its lease at once.
 func (s *Session) DiskOpened(user string, before []virt.DHCPLease) func() bool {
 	return func() bool {
-		var hosts []string
-		if cid, _ := virt.DomainAddresses(s.H, s.Domain); cid != "" {
-			hosts = append(hosts, cid)
+		cid, ips := virt.DomainAddresses(s.H, s.Domain)
+		if cid != "" && Answered(s.Login(guest.Addr{User: user, Host: cid})) {
+			return true
 		}
-		now, err := virt.DomainLeases(s.H, s.Domain)
-		if err != nil {
-			return false
-		}
-		for _, l := range virt.NewLeases(before, now) {
-			hosts = append(hosts, l.IP)
-		}
-		return slices.ContainsFunc(hosts, func(host string) bool {
-			return Answered(s.Login(guest.Addr{User: user, Host: host}))
+		// An error leaves the leases of the networks that did answer.
+		now, _ := virt.DomainLeases(s.H, s.Domain)
+		renewed := virt.NewLeases(before, now)
+		return slices.ContainsFunc(ips, func(ip string) bool {
+			ok, said := s.Login(guest.Addr{User: user, Host: ip})
+			isNew := slices.ContainsFunc(renewed, func(l virt.DHCPLease) bool { return l.IP == ip })
+			return ok || isNew && Answered(ok, said)
 		})
 	}
 }
