@@ -48,6 +48,12 @@ Each section is also the text of its release on the
   network disk.** It fails with `unsupported` before any step runs.
   Before, it left that disk out of the `-full` build VM and said
   nothing. Remove the disk from the build VM.
+- **Action required: werft types no disk password when an SSH server that
+  runs before the disk is open refuses the werft key.** An example is
+  dropbear in the initramfs of an encrypted VM. werft takes that answer
+  for an open disk. This applies to `provision` and `start`, and to
+  `lease` and `reboot` of a guest with systemd 255. Open the disk at the
+  console, or remove that SSH server from the VM.
 - **werft no longer types the disk password into the login screen of an
   encrypted VM.** When you open the disk yourself in a viewer window,
   `lease`, `reboot`, `provision` and `start` see that SSH answers, and
@@ -60,7 +66,8 @@ Each section is also the text of its release on the
   another key, or when the VM had a key of another state directory, the
   image kept a key and said nothing: each lease of it accepted that key.
   `seal` now stops when it cannot read the public half, and says how to
-  repair it. To clean an image that you sealed before, seal it again.
+  repair it. To replace an image that you sealed before, seal it again,
+  then delete the old version with `werft images --prune`.
 - **`werft memory` shows who uses the memory of the host.** It lists the
   memory of the host, the limit of all VMs, what is free for new leases,
   and each VM that counts, with the owner and the expiry of a lease. It
