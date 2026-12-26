@@ -30,8 +30,9 @@ werft lease ubuntu-26-04 --stock ubuntu-26-04-plain-20261102   # an older stock 
 werft lease ubuntu-26-04 --owner agent-7                       # label the lease
 ```
 
-- Without `--memory` (MiB, at least 256) and `--cpus`, the lease has the memory and vCPUs of its
-  stock image.
+- Without `--memory` (MiB, at least 256), the lease has the memory of its stock image, but at most
+  4096 MiB. An image whose definition has NUMA cells or a `maxMemory` keeps its memory.
+- Without `--cpus`, the lease has the vCPUs of its stock image.
 - Without `--stock`, the lease takes the newest version of the image and tier. The version you name
   must be of that image. Without `--tier`, the lease takes the tier of that version.
 - The owner is `--owner`, else `$WERFT_OWNER`, else `$USER`. It is a label: `werft release <id>`
@@ -109,8 +110,8 @@ werft reap                                   # release expired leases and orphan
 
 Leases run in parallel. `werft lease` fails with `no_capacity` (exit code 6) in two cases:
 
-- The host memory, less the memory of the running VMs, of every lease and of the new lease, is
-  below [`memory_budget_mib`](configuration.md#configtoml).
+- The memory of the running VMs, of every lease and of the new lease together is more than
+  [`max_vm_memory_mib`](configuration.md#configtoml). A VM counts with its full configured memory.
 - The storage pool has less than 1 GiB free.
 
 ## Access and trust
