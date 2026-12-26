@@ -7,14 +7,10 @@ import (
 	"github.com/hk9890/werft/internal/recipe"
 )
 
-// FromRecipe turns the steps of a recipe into pipeline entries. After a clone
-// that can start from one reset point only, the build VM goes back to it. Where
-// the clone can start from no reset, or from more than one reset point, the
-// build VM keeps its state.
+// FromRecipe turns the steps of a recipe into pipeline entries.
 func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 	var out []pipeline.Entry
 	cloned := false
-	var bases []string
 	for i, s := range rec.Steps {
 		e := pipeline.Entry{Name: s.Type, ID: s.ID, Family: s.Family}
 		switch s.Type {
@@ -57,8 +53,7 @@ func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 		case "poweroff":
 			e.Step = Poweroff{}
 		case "clone":
-			bases = basesOf(rec.Steps[:i], s.Family)
-			e.Step = Clone{Bases: bases}
+			e.Step = Clone{Bases: basesOf(rec.Steps[:i], s.Family)}
 			cloned = true
 		case "generalize":
 			e.Step = Generalize{}
@@ -68,9 +63,6 @@ func FromRecipe(rec *recipe.Recipe) []pipeline.Entry {
 			e.Step = pipeline.Undo{ID: s.Undo}
 		}
 		out = append(out, e)
-	}
-	if len(bases) == 1 && bases[0] != "" {
-		out = append(out, pipeline.Entry{Name: "reset-build-vm", Step: ResetBuildVM{Label: bases[0]}})
 	}
 	return out
 }

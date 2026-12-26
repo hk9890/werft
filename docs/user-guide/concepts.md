@@ -1,8 +1,8 @@
 # Concepts
 
 - **Build VM.** A libvirt domain that you install once by hand from vendor media, for example
-  `ubuntu-26-04`. `werft provision` makes a second one from it, `ubuntu-26-04-full`, and
-  `werft seal` deletes that one again. A lease never runs on a build VM.
+  `ubuntu-26-04`. `werft provision` makes a second one from it, `ubuntu-26-04-full`. A lease never
+  runs on a build VM.
 - **Reset point.** A named, saved state of a shut-off build VM: disk and firmware variables
   together. A reset returns the build VM to exactly that state. If werft cannot save or restore
   both halves, the command fails. werft uses these labels:

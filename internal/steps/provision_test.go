@@ -16,7 +16,7 @@ import (
 
 func provision(t *testing.T, w *world, yes bool) (*pipeline.Run, error) {
 	t.Helper()
-	return w.run(steps.FromRecipe(setupRecipe(t)), yes)
+	return w.provision(setupRecipe(t), yes)
 }
 
 func TestProvisionUbuntu(t *testing.T) {

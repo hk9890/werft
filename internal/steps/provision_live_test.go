@@ -111,12 +111,10 @@ func TestProvisionLive(t *testing.T) {
 		BuildVM: g.Name, Domain: g.Name, User: "root", GuestDir: "/tmp/werft-provision",
 		SSHConfig: sshConfig, Addr: guest.Addr{User: "root"},
 	}).Init()
-	// Control: the build VM holds the bulk data until the last step resets it.
-	entries := steps.FromRecipe(rec)
-	var full uint64
-	last := len(entries) - 1
-	entries = append(entries[:last:last], pipeline.Entry{Name: "measure", Step: measure{g.DiskVolume(), &full}}, entries[last])
-	if err := pipeline.Execute(r, entries); err != nil {
+	// Control: the build VM holds the bulk data until its reset after the run.
+	disk := &sizeAtRevert{Adapter: h, volume: g.DiskVolume()}
+	r.H = disk
+	if err := steps.Provision(r, rec); err != nil {
 		t.Fatalf("provision: %v\nconsole:\n%s", err, livetest.ConsoleTail(h, g.ConsoleVolume()))
 	}
 	if !strings.Contains(out.String(), "checks: PASS") {
@@ -124,8 +122,8 @@ func TestProvisionLive(t *testing.T) {
 	}
 	info, err := h.VolumeInfo(livetest.Pool, g.DiskVolume())
 	livetest.Must(t, err, "size of the disk of "+g.Name)
-	if info.Allocation+150<<20 > full {
-		t.Errorf("the disk of %s has %d bytes after the reset and %d before it; want the 200 MiB of the run freed", g.Name, info.Allocation, full)
+	if info.Allocation+150<<20 > disk.size {
+		t.Errorf("the disk of %s has %d bytes after the reset and %d before it; want the 200 MiB of the run freed", g.Name, info.Allocation, disk.size)
 	}
 	if r.Domain != clone {
 		t.Errorf("the run ends on %s, not on %s", r.Domain, clone)
@@ -184,18 +182,20 @@ func removeClone(t *testing.T, h *libvirt.Adapter, name string) {
 	livetest.DeleteVolumes(h, name+".qcow2", name+"_VARS.qcow2")
 }
 
-// measure reads the allocated size of a volume in the middle of a run.
-type measure struct {
+// sizeAtRevert keeps the allocated size of a volume before the last revert.
+type sizeAtRevert struct {
+	*libvirt.Adapter
 	volume string
-	size   *uint64
+	size   uint64
 }
 
-func (measure) Check(*pipeline.Run) error { return nil }
-
-func (m measure) Run(r *pipeline.Run) error {
-	info, err := r.H.VolumeInfo(livetest.Pool, m.volume)
-	*m.size = info.Allocation
-	return err
+func (s *sizeAtRevert) RevertSnapshot(domain, name string) error {
+	info, err := s.VolumeInfo(livetest.Pool, s.volume)
+	if err != nil {
+		return err
+	}
+	s.size = info.Allocation
+	return s.Adapter.RevertSnapshot(domain, name)
 }
 
 type noHost struct{}

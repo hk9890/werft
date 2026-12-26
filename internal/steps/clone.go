@@ -332,35 +332,6 @@ func (Generalize) Run(r *pipeline.Run) error {
 	return poweroff(r)
 }
 
-// ResetBuildVM rolls the build VM back to Label, the reset point its recipe
-// starts from, after the clone holds the result. The build VM would else keep
-// a second copy of the result until the next provision, which starts with the
-// same reset. libvirt frees the space in the disk file at the revert. The
-// build VM keeps its state when no clone was made or the clone has no reset
-// point. A reset that fails is a warning: the result is complete.
-type ResetBuildVM struct{ Label string }
-
-func (ResetBuildVM) Check(*pipeline.Run) error { return nil }
-
-func (s ResetBuildVM) Run(r *pipeline.Run) error {
-	if r.Domain == r.BuildVM {
-		return nil
-	}
-	points, err := r.H.Snapshots(r.Domain)
-	if err == nil && len(points) == 0 {
-		r.Printf("%s has no reset point, so %s keeps its state", r.Domain, r.BuildVM)
-		return nil
-	}
-	if err == nil {
-		r.Printf("Resetting %s to '%s'; %s holds the result", r.BuildVM, s.Label, r.Domain)
-		err = resetpoint.Revert(r.H, r.BuildVM, s.Label)
-	}
-	if err != nil {
-		r.Printf("warning: %s is not reset and keeps the disk space of this run: %v", r.BuildVM, err)
-	}
-	return nil
-}
-
 // Snapshot takes a reset point of the shut-off domain. On a build VM that
 // has the label already, Check asks before it is retaken.
 type Snapshot struct {

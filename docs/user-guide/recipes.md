@@ -73,7 +73,7 @@ The cleanup of a step runs at the end of the run, also after a failure; only the
 for a successful run. `undo` names an earlier `viewer`, `autologin`, `sudo-grant`,
 `usb-passthrough` or `pinentry` step by its `id`.
 
-After the last step, werft rolls the build VM back to the label of the last `reset` step before
+After a run that succeeded, werft rolls the build VM back to the label of the last `reset` step before
 `clone`. The build VM keeps its state when the clone has no reset point, and when a `family` key
 makes it depend on the guest which `reset` step runs last.
 
