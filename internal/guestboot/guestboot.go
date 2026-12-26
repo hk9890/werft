@@ -105,8 +105,9 @@ type Disk struct {
 	// TypedHint is what a later timeout of WaitAddress or WaitLogin says about
 	// the typed password: the guest gives no sign that the disk refused it.
 	TypedHint string
-	// Opened, when set, reports whether the disk is open already: a person can
-	// have opened it in a viewer window, whose desktop never holds still.
+	// Opened, when set, reports whether the disk is open already, as Answered
+	// tells: a person can have opened it in a viewer window. Its desktop never
+	// holds still, and its login screen holds still as a prompt does.
 	Opened func() bool
 	// EarlierViewer, when set, reports a viewer window that an earlier run left
 	// open on the domain: a person can type in it.
@@ -154,17 +155,28 @@ func (s *Session) OpenDisk(d Disk) (byHand bool, err error) {
 // for a guest that takes a second one during boot.
 func (s *Session) WaitAddress(timeout time.Duration, systemd int, before []virt.DHCPLease) (string, error) {
 	if systemd >= guest.VsockSystemd {
-		return virt.VsockAddress(s.H, s.Domain)
+		return s.Address(systemd, before)
 	}
 	s.Printf("Waiting up to %v for a DHCP lease of %s", timeout, s.Domain)
 	var ip string
 	err := s.Poll(timeout, 2*time.Second, "no DHCP lease for "+s.Domain, func() bool {
-		if now, err := virt.DomainLeases(s.H, s.Domain); err == nil {
-			ip = virt.CurrentIP(virt.NewLeases(before, now))
-		}
+		ip, _ = s.Address(systemd, before)
 		return ip != ""
 	})
 	return ip, s.explain(err, "")
+}
+
+// Address is WaitAddress without the wait: empty when the guest has no new DHCP
+// lease yet.
+func (s *Session) Address(systemd int, before []virt.DHCPLease) (string, error) {
+	if systemd >= guest.VsockSystemd {
+		return virt.VsockAddress(s.H, s.Domain)
+	}
+	now, err := virt.DomainLeases(s.H, s.Domain)
+	if err != nil {
+		return "", err
+	}
+	return virt.CurrentIP(virt.NewLeases(before, now)), nil
 }
 
 // WaitLogin calls try until it logs in. A timeout ends with what the last ssh
@@ -189,10 +201,18 @@ func (s *Session) explain(err error, said string) error {
 	if said != "" {
 		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
 	}
-	if s.TypedHint != "" && !strings.Contains(said, "Permission denied") {
+	if s.TypedHint != "" && !Answered(false, said) {
 		err = failure.Wrap(failure.Timeout, err, "%s", s.TypedHint)
 	}
 	return err
+}
+
+// Answered says whether an SSH try shows that sshd of the guest runs, so its
+// disk is open: the try logged in, or sshd refused the key and named the methods
+// it takes. Known limit: an sshd
+// in the initramfs, which a guest can have to unlock its disk, looks the same.
+func Answered(ok bool, said string) bool {
+	return ok || strings.Contains(said, "Permission denied (")
 }
 
 // Login tries one SSH login at addr. said is why it failed, as guest.LastLine

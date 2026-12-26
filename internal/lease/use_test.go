@@ -115,6 +115,8 @@ func TestRun(t *testing.T) {
 // shutdown for the next blocked questions, or for good when it is negative;
 // as before systemd 257, the power-off itself does not obey it.
 type rebootShell struct {
+	// locks holds the guest at its disk prompt until keys come after a start.
+	locks   bool
 	f       *virttest.Fake
 	domain  string
 	after   virt.State
@@ -163,10 +165,21 @@ func (s *rebootShell) Run(_ context.Context, _ guest.Addr, cmd string, _ io.Read
 		return &guest.ExitError{Code: guest.NoSession}
 	case strings.HasPrefix(cmd, "pgrep") && !s.session:
 		return &guest.ExitError{Code: 1}
-	case s.dead:
+	case s.dead, cmd == "true" && s.locks && lastCall(s.f, "StartDomain ") > lastCall(s.f, "SendKey "):
 		return errors.New("connection refused")
 	}
 	return nil
+}
+
+// lastCall is the index of the last call of f that starts with prefix.
+func lastCall(f *virttest.Fake, prefix string) int {
+	last := -1
+	for i, c := range f.Calls() {
+		if strings.HasPrefix(c, prefix) {
+			last = i
+		}
+	}
+	return last
 }
 
 // rebootable is a running lease of rec whose guest is sh.
@@ -320,9 +333,10 @@ func TestRebootRepairsALeaseThatIsOff(t *testing.T) {
 // TestRebootTypesTheDiskPassword: a LUKS lease gets its disk password at the
 // new boot, after the start and not before it.
 func TestRebootTypesTheDiskPassword(t *testing.T) {
-	sh := &rebootShell{}
+	sh := &rebootShell{locks: true}
 	e, l, out := rebootable(t, sh, "luks = true\ndisk_password_pass = \"werft/guest-password\"\n")
 	e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
+	e.EarlierViewer = func(domain string) bool { return domain == l.Domain }
 	before := len(sh.f.Calls())
 	_, err := lease.Reboot(e, l.ID, false)
 	must(t, err)
@@ -331,6 +345,18 @@ func TestRebootTypesTheDiskPassword(t *testing.T) {
 	}
 	if strings.Contains(out.String(), "pw") {
 		t.Errorf("the output shows the disk password: %q", out.String())
+	}
+	if !strings.Contains(out.String(), "warning: a viewer from an earlier run is open on "+l.Domain) {
+		t.Errorf("no word on the open viewer: %q", out.String())
+	}
+
+	sh.locks = false
+	before = len(sh.f.Calls())
+	if _, err := lease.Reboot(e, l.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if c := calls(sh.f, before); !slices.Equal(c, []string{"StartDomain"}) {
+		t.Errorf("libvirt calls = %v for a disk that a person opened, want the start alone", c)
 	}
 
 	e.Secrets = virttest.Secrets{}

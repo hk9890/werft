@@ -55,6 +55,20 @@ func TestBootSeesADiskOpenedByHand(t *testing.T) {
 	}
 }
 
+// TestBootTypesNothingAtALoginScreen: a person opened the disk, the login
+// screen holds still as a prompt does, and sshd refuses the werft key.
+func TestBootTypesNothingAtALoginScreen(t *testing.T) {
+	w := newWorld(t)
+	w.omarchy()
+	w.shell.locks, w.shell.keyRejected = false, true
+	if _, err := w.run(bootOnly(), true); err != nil {
+		t.Fatalf("boot: %v", err)
+	}
+	if w.index("^SendKey") >= 0 {
+		t.Errorf("keys were typed at a login screen:\n  %s", strings.Join(w.entries(), "\n  "))
+	}
+}
+
 // A disk that stays locked gets the password at the still prompt, as before:
 // the probe does not end the wait.
 func TestBootTypesWhenTheProbeFails(t *testing.T) {

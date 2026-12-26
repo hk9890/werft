@@ -37,7 +37,7 @@ var clock = time.Now
 func (c *cli) leaseEnv(h virt.Hypervisor, dir state.Dir) lease.Env {
 	return lease.Env{
 		Ctx: context.Background(), H: h, Dir: dir, Prefix: leasePrefix,
-		Shell:  c.leaseShell,
+		Shell: c.leaseShell, EarlierViewer: c.earlierViewer,
 		NewKey: guestEnsureKey, GuestDir: guestDir,
 		Secrets: c.secretStore(), Terminal: prompter{c},
 		Global: globalLock(dir),

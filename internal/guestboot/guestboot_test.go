@@ -149,6 +149,32 @@ func TestWaitAddress(t *testing.T) {
 	}
 }
 
+func TestAddressDoesNotWait(t *testing.T) {
+	f := running(t, "")
+	if got, err := session(f).Address(guest.TCPSystemd, nil); err != nil || got != "" {
+		t.Errorf("without a lease = %q, %v, want none", got, err)
+	}
+	f.AddDHCPLease("default", virt.DHCPLease{MAC: "52:54:00:00:00:01", IP: "192.168.122.5"})
+	if got, err := session(f).Address(guest.TCPSystemd, nil); err != nil || got != "192.168.122.5" {
+		t.Errorf("with a lease = %q, %v", got, err)
+	}
+}
+
+func TestAnswered(t *testing.T) {
+	for said, want := range map[string]bool{
+		"": false, "Connection refused": false,
+		"Can't open user config file /state/ssh_config: Permission denied": false,
+		"tester@vsock/3: Permission denied (publickey).":                   true,
+	} {
+		if got := guestboot.Answered(false, said); got != want {
+			t.Errorf("Answered of a try that said %q = %v, want %v", said, got, want)
+		}
+	}
+	if !guestboot.Answered(true, "") {
+		t.Error("a login is no answer")
+	}
+}
+
 type sshd struct{ err error }
 
 func (s sshd) Run(_ context.Context, _ guest.Addr, _ string, _ io.Reader, _, stderr io.Writer) error {

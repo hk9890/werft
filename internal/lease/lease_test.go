@@ -558,9 +558,6 @@ func TestStartTypesTheDiskPasswordOnce(t *testing.T) {
 	if keys := f.SentKeys(l.Domain); len(keys) != 3 || keys[2][0] != 28 {
 		t.Errorf("keys = %v, want the password and Enter once", keys)
 	}
-	if len(sh.logins) != 1 {
-		t.Errorf("logins = %v, want one after the password", sh.logins)
-	}
 	doc, err := json.Marshal(l)
 	must(t, err)
 	if strings.Contains(string(doc), `"pw"`) || strings.Contains(out.String(), "pw\n") {
@@ -779,4 +776,87 @@ func TestStartReportsWhyTheAddressIsUnknown(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "lost the connection to libvirt") || strings.Contains(err.Error(), "vsock CID") {
 		t.Errorf("Start = %v, want the libvirt error", err)
 	}
+}
+
+// TestStartTypesNothingAtAnOpenDisk: a person opened the disk in the viewer
+// window, and the login screen holds still as a prompt does. sshd of the guest
+// shows it, also when it refuses the key.
+func TestStartTypesNothingAtAnOpenDisk(t *testing.T) {
+	for name, tt := range map[string]struct {
+		sh      *shell
+		systemd int
+	}{
+		"login":             {&shell{up: true}, guest.VsockSystemd},
+		"login over DHCP":   {&shell{up: true}, guest.TCPSystemd},
+		"refused lease key": {&shell{said: "tester@vsock/3: Permission denied (publickey).\n"}, guest.VsockSystemd},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := world(t)
+			e := env(t, f, tt.sh)
+			var out bytes.Buffer
+			var keys [][]uint32
+			e.H, e.Out = &openDisk{PromptScreen: &virttest.PromptScreen{Fake: f}, keys: &keys}, &out
+			e.View = func(string) {}
+			e.Secrets, e.Terminal = virttest.Secrets{"werft/guest-password": "pw"}, virttest.NoTerminal{}
+			var probed []string
+			e.Shell = func(config string) guest.Shell {
+				return probeShell{tt.sh, func() {
+					if strings.HasSuffix(config, ".probe") {
+						if _, err := os.Stat(strings.TrimSuffix(config, ".probe")); !errors.Is(err, os.ErrNotExist) {
+							t.Errorf("the lease has its ssh_config while it still boots: %v", err)
+						}
+						probed = append(probed, config)
+					}
+				}}
+			}
+			rec := luksRecord()
+			rec.Systemd = tt.systemd
+			l, err := lease.Start(e, rec, lease.Options{Owner: "agent"})
+			if (err == nil) != tt.sh.up {
+				t.Fatalf("Start = %v", err)
+			}
+			// A failed start sends a wake key for its last screen, and no p.
+			if slices.ContainsFunc(keys, func(k []uint32) bool { return slices.Contains(k, 25) }) {
+				t.Errorf("werft typed at an open disk: %v", keys)
+			}
+			if len(probed) == 0 {
+				t.Error("nothing asked whether the disk is open")
+			}
+			if !strings.Contains(out.String(), "Type nothing in the viewer window") {
+				t.Errorf("no word on the viewer window:\n%s", out.String())
+			}
+			if err == nil {
+				if _, err := os.Stat(l.SSHConfig + ".probe"); !errors.Is(err, os.ErrNotExist) {
+					t.Errorf("the ssh_config of the probe is left: %v", err)
+				}
+			}
+		})
+	}
+}
+
+// probeShell calls before ahead of each login.
+type probeShell struct {
+	*shell
+	before func()
+}
+
+func (s probeShell) Run(ctx context.Context, addr guest.Addr, cmd string, in io.Reader, stdout, stderr io.Writer) error {
+	s.before()
+	return s.shell.Run(ctx, addr, cmd, in, stdout, stderr)
+}
+
+// openDisk gives each NIC a DHCP lease, as a guest that booted takes one, and
+// keeps the keys sent to any domain.
+type openDisk struct {
+	*virttest.PromptScreen
+	keys *[][]uint32
+}
+
+func (*openDisk) DHCPLeases(_, mac string) ([]virt.DHCPLease, error) {
+	return []virt.DHCPLease{{MAC: mac, IP: "192.168.122.50"}}, nil
+}
+
+func (h *openDisk) SendKey(domain string, keycodes []uint32, hold time.Duration) error {
+	*h.keys = append(*h.keys, keycodes)
+	return h.PromptScreen.SendKey(domain, keycodes, hold)
 }

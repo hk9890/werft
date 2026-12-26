@@ -121,6 +121,9 @@ type Env struct {
 	Global func() (release func(), err error)
 	// View opens a viewer on the domain; nil opens none.
 	View func(domain string)
+	// EarlierViewer, when set, reports a viewer window that an earlier command
+	// left open on the domain: a person can type the disk password in it.
+	EarlierViewer func(domain string) bool
 	// GuestDir is where a desktop login copies its helpers in the guest.
 	GuestDir string
 	// Families are the guest families of config.toml; a desktop login
@@ -261,6 +264,9 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 	l.State = virt.StateRunning.String()
 	if e.View != nil {
 		e.View(l.Domain)
+		if rec.LUKS {
+			e.printf("Type nothing in the viewer window of %s while werft waits for the disk prompt", l.Domain)
+		}
 	}
 	r := guestRun(e, l, rec)
 	if err = connect(e, r, &l, rec, password, nil); err != nil || !o.Desktop {
@@ -301,7 +307,10 @@ func guestRun(e Env, l Lease, rec image.Record) *pipeline.Run {
 // start: none for a new domain.
 func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string, before []virt.DHCPLease) (err error) {
 	if rec.LUKS {
-		if _, err := r.OpenDisk(guestboot.Disk{Password: password, TypedHint: guestboot.RefusedPassword(rec.Image)}); err != nil {
+		if _, err := r.OpenDisk(guestboot.Disk{
+			Password: password, TypedHint: guestboot.RefusedPassword(rec.Image),
+			Opened: diskOpened(e, r, l, rec.Systemd, before), EarlierViewer: e.EarlierViewer,
+		}); err != nil {
 			return err
 		}
 	}
@@ -314,6 +323,26 @@ func connect(e Env, r *pipeline.Run, l *Lease, rec image.Record, password string
 	}
 	e.printf("Waiting up to %v for SSH at %s", BootTimeout, addr)
 	return r.WaitLogin(BootTimeout, "no SSH answer from "+l.Domain+" at "+l.Address, func() (bool, string) { return r.Login(r.Addr) })
+}
+
+// diskOpened makes the probe that says whether sshd of the started lease l
+// answers. It logs in with an ssh_config of its own: the one of the lease tells
+// every other command that the lease is up.
+func diskOpened(e Env, r *pipeline.Run, l *Lease, systemd int, before []virt.DHCPLease) func() bool {
+	config := l.SSHConfig + ".probe"
+	probe := r.Session
+	probe.Shell = e.Shell(config)
+	return func() bool {
+		host, err := probe.Address(systemd, before)
+		if err != nil || host == "" {
+			return false
+		}
+		defer func() { _ = os.Remove(config) }()
+		if err := guest.WriteHostConfig(config, l.ID, guest.Addr{User: l.User, Host: host}, l.Key); err != nil {
+			return false
+		}
+		return guestboot.Answered(probe.Login(r.Addr))
+	}
 }
 
 // desktopPassword reads the guest password of a desktop lease of rec, an

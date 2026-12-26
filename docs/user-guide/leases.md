@@ -87,6 +87,9 @@ boot console, once. It reads the password from the keyring item or the `pass` en
 recorded, else at the terminal. Without a terminal, such as for an agent, the keyring or the GPG
 agent must be unlocked, else the lease fails with `secret_unavailable`.
 
+With `--view`, type nothing in the viewer window while werft waits for the disk prompt. When you opened
+the disk there first, werft sees that the VM answers on SSH and types nothing.
+
 ## Lifetime
 
 ```sh
