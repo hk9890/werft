@@ -40,7 +40,7 @@ func TestSealLive(t *testing.T) {
 	dir, err := state.Root()
 	livetest.Must(t, err, "state directory")
 	livetest.Must(t, guest.EnsureKey(dir.SSHKey()), "create the werft key")
-	werftKey := publicKey(dir.SSHKey() + ".pub")
+	werftKey := werftPublicKey(t, dir)
 	ownKey := livetest.NewKey(t)
 
 	src.Boot()
@@ -251,7 +251,7 @@ func TestSealFullLive(t *testing.T) {
 	livetest.Must(t, err, "state directory")
 	livetest.Must(t, guest.EnsureKey(dir.SSHKey()), "create the werft key")
 	src.Boot()
-	addImageUser(src, u.Username, publicKey(dir.SSHKey()+".pub"), livetest.NewKey(t).Public)
+	addImageUser(src, u.Username, werftPublicKey(t, dir), livetest.NewKey(t).Public)
 	src.Run("touch /root/at-clean && sync")
 	machineID := src.Run("cat /etc/machine-id")
 	src.Poweroff()
@@ -314,7 +314,7 @@ func TestSeal255Live(t *testing.T) {
 	if v := strings.TrimSpace(src.Run(`systemctl --version | sed -n '1s/^systemd \([0-9]*\).*/\1/p'`)); v != "255" {
 		t.Fatalf("the test image has systemd %q, want 255", v)
 	}
-	addImageUser(src, u.Username, publicKey(dir.SSHKey()+".pub"), livetest.NewKey(t).Public)
+	addImageUser(src, u.Username, werftPublicKey(t, dir), livetest.NewKey(t).Public)
 	regularDBusMachineID(src)
 	src.Poweroff()
 	livetest.Must(t, h.SetDomainDescription(src.Name, domxml.SystemdLine(255)), "set the systemd line")

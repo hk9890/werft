@@ -196,6 +196,36 @@ func TestPrepareWiring(t *testing.T) {
 	}
 }
 
+// TestSealRefusesAPairWithoutAReadablePublicKey: seal could not remove the
+// werft key from the image. Without a key pair there is nothing to remove,
+// which TestSealWiring covers.
+func TestSealRefusesAPairWithoutAReadablePublicKey(t *testing.T) {
+	for name, pub := range map[string]string{"missing": "", "empty": "\n", "damaged": "ssh-ed25519 AAA=broken tester"} {
+		wh := newWiredHost(t)
+		if err := wh.fake.CreateSnapshot("vm", "provision-base", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(string(wh.dir), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(wh.dir.SSHKey(), []byte("private"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if pub != "" {
+			if err := os.WriteFile(wh.dir.SSHKey()+".pub", []byte(pub), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		r := wh.run("seal", "--yes", "vm", "provision-base")
+		if r.code != 1 || !strings.Contains(r.stderr, "ssh-keygen -y -f "+wh.dir.SSHKey()) {
+			t.Errorf("%s: seal = %+v, want failed with the command that repairs it", name, r)
+		}
+		if slices.ContainsFunc(wh.fake.Calls(), func(c string) bool { return strings.HasPrefix(c, "RevertSnapshot ") }) {
+			t.Errorf("%s: seal reset the build VM", name)
+		}
+	}
+}
+
 // TestSealWiring: seal logs in as root over vsock with a key and an
 // ssh_config of its own, which are gone after the run.
 func TestSealWiring(t *testing.T) {

@@ -48,7 +48,7 @@ func TestLeaseLive(t *testing.T) {
 	livetest.Must(t, guest.EnsureKey(dir.SSHKey()), "create the werft key")
 	ownKey := livetest.NewKey(t)
 	src.Boot()
-	addImageUser(src, u.Username, publicKey(dir.SSHKey()+".pub"), ownKey.Public)
+	addImageUser(src, u.Username, werftPublicKey(t, dir), ownKey.Public)
 	src.Poweroff()
 	werftJSON(t, 0, "snapshot", src.Name, "provision-base")
 	stock, _ := werftJSON(t, 0, "seal", "--yes", src.Name, "provision-base")["name"].(string)

@@ -41,6 +41,8 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
 - **libvirt**: call it only through `virt.Hypervisor` (`internal/virt/virt.go`). For a new call,
   add the method to the interface, implement it in `internal/virt/libvirt/adapter.go` and in
   `internal/virttest/fake.go`. Code never runs `virsh`.
+  Exception: live tests and `internal/livetest` call `libvirt.Adapter` for what no command needs,
+  such as `UploadVolume`.
 - **Domain XML**: read and edit it with the pure functions of `internal/domxml` (libvirtxml).
 - **Guest**: reach it only through `guest.Shell` (`internal/guest/guest.go`). In a step, use
   `r.Exec`, `r.Output` and `r.Root`. For a quiet test whose exit status must stay apart from a

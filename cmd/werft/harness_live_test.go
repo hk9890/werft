@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/hk9890/werft/internal/livetest"
+	"github.com/hk9890/werft/internal/state"
 )
 
 func isolate(t *testing.T) {
@@ -119,4 +120,12 @@ func leaseAttempt(ssh, cmd string) (string, error) {
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ssh", append(strings.Fields(ssh)[1:], "--", cmd)...).Output()
 	return strings.TrimSpace(string(out)), err
+}
+
+// werftPublicKey is the public half of the werft key in dir.
+func werftPublicKey(t *testing.T, dir state.Dir) string {
+	t.Helper()
+	key, err := publicWerftKey(dir.SSHKey())
+	livetest.Must(t, err, "read the werft key")
+	return key
 }
