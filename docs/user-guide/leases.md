@@ -116,7 +116,9 @@ Leases run in parallel. `werft lease` fails with `no_capacity` (exit code 6) in 
 
 `werft memory` shows the memory of the host, the limit, what is free for new leases, and each VM that
 counts for the limit, with the owner and the expiry of a lease. It changes nothing, so an expired
-lease is in the list until `werft reap` or the next lease command releases it.
+lease is in the list until `werft reap` or the next lease command releases it. The list also has the
+leases of other [state directories](configuration.md#where-werft-keeps-state): only a werft run with
+that state directory reaps them.
 
 ## Access and trust
 

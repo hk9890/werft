@@ -88,7 +88,8 @@ type Lease struct {
 	// of its name is another lease's.
 	defined bool
 	// state is the state directory of the lease: only a werft run with that
-	// state directory lists, extends and reaps it.
+	// state directory lists, extends and reaps it. werft memory names the
+	// leases of every state directory.
 	state string
 }
 

@@ -48,8 +48,8 @@ Rules:
   "vms" has each VM that uses the memory, with its "domain", "state" and
   "memory_mib", and for a lease its "id", "owner", "created" and "expiry".
   Never release the lease of another agent to get its memory. A lease after
-  its expiry still counts: werft --json reap releases it. The command changes
-  nothing.
+  its expiry still counts: werft --json reap releases it, unless the lease
+  belongs to another state directory. werft memory itself changes nothing.
 
   Then lease the VM:
 
