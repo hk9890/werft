@@ -83,7 +83,8 @@ A PR on this list merges without the review step of
 - A simple change, such as a typo in a doc. You decide what is simple. Write
   `Review: skipped, <reason>` in the PR body.
 - A Dependabot PR, because it only raises versions. Check that its diff changes nothing else and that
-  CI is green.
+  CI is green. For `go-libvirt` or `libvirtxml`, run `mise run quality:full` too: CI runs no live
+  test.
 
 ## Out of scope / non-blocking
 
