@@ -85,7 +85,7 @@ echo 'pool = "werft-test"' > "$XDG_CONFIG_HOME/werft/config.toml"
   `release`, seal the scratch domain and lease from it in one throwaway live test. Model:
   `TestLeaseLive` in `cmd/werft/lease_live_test.go`.
 
-`isolate` in `cmd/werft/resetpoint_live_test.go` does the same inside a test.
+`isolate` in `cmd/werft/harness_live_test.go` does the same inside a test.
 
 - The real config is `~/.config/werft/config.toml`; read it, and leave it as the user wrote it.
 - For a provision run without your own recipe, pass `--recipe examples/recipe.toml`.

@@ -175,3 +175,16 @@ func TestWriteHostConfigKeepsAKeyPathWhole(t *testing.T) {
 		t.Errorf("ssh -G lacks the identityfile %s:\n%s", key, out)
 	}
 }
+
+// TestCommandCanBePasted: a state directory with a space stays one word.
+func TestCommandCanBePasted(t *testing.T) {
+	addr := guest.Addr{User: "tester", Host: "vsock/7"}
+	for config, want := range map[string]string{
+		"/state/ssh_config":    "ssh -F /state/ssh_config tester@vsock/7",
+		"/my state/ssh_config": "ssh -F '/my state/ssh_config' tester@vsock/7",
+	} {
+		if got := (guest.OpenSSH{Config: config}).Command(addr); got != want {
+			t.Errorf("Command = %s, want %s", got, want)
+		}
+	}
+}

@@ -177,14 +177,9 @@ func driveLease(t *testing.T, h virt.Hypervisor, doc map[string]any) {
 	}
 
 	werftJSON(t, 0, "run", id, "sudo -n systemd-run --quiet systemd-inhibit --what=shutdown --mode=block --who=werft-test sleep 20 && sleep 1")
-	var out, errOut bytes.Buffer
-	c := &cli{stdout: &out, stderr: &errOut, dial: dialLibvirt, sleep: time.Sleep}
 	var back map[string]any
-	if code := c.run([]string{"--json", "reboot", id}); code != 0 || json.Unmarshal(out.Bytes(), &back) != nil {
-		t.Fatalf("reboot exited %d\nstdout: %s\nstderr: %s", code, out.String(), errOut.String())
-	}
-	if !strings.Contains(errOut.String(), "blocks the shutdown") || !strings.Contains(errOut.String(), "werft-test") {
-		t.Errorf("stderr of reboot = %q, want the wait for the block", errOut.String())
+	if stderr := runJSON(t, 0, &back, "reboot", id); !strings.Contains(stderr, "blocks the shutdown") || !strings.Contains(stderr, "werft-test") {
+		t.Errorf("stderr of reboot = %q, want the wait for the block", stderr)
 	}
 	if back["ssh"] != doc["ssh"] || back["state"] != "running" {
 		t.Errorf("reboot = %v, want the same ssh command", back)
@@ -211,7 +206,8 @@ func parallelLeases(t *testing.T, h virt.Hypervisor, prefix string, args ...[]st
 	for i, a := range args {
 		wg.Go(func() {
 			r := &results[i]
-			c := &cli{stdout: &r.out, stderr: &r.errOut, dial: dialLibvirt, sleep: time.Sleep, openViewer: func(string) error { return nil }}
+			c := liveCLI(t, &r.out, &r.errOut)
+			c.openViewer = func(string) error { return nil }
 			r.code = c.run(append([]string{"--json"}, a...))
 		})
 	}
@@ -289,13 +285,8 @@ func leaseLifetime(t *testing.T, h virt.Hypervisor, doc map[string]any) {
 // released the leases of docs, and that their domains are gone.
 func releaseOwnerLive(t *testing.T, h virt.Hypervisor, owner string, docs []map[string]any) {
 	t.Helper()
-	var out, errOut bytes.Buffer
-	c := &cli{stdout: &out, stderr: &errOut, dial: dialLibvirt, sleep: time.Sleep}
-	if code := c.run([]string{"--json", "release", "--owner", owner}); code != 0 {
-		t.Fatalf("werft release --owner %s exited %d: %s", owner, code, errOut.String())
-	}
 	var released []lease.Released
-	livetest.Must(t, json.Unmarshal(out.Bytes(), &released), "parse the output of werft release --owner")
+	runJSON(t, 0, &released, "release", "--owner", owner)
 	want := []lease.Released{}
 	for _, doc := range docs {
 		want = append(want, lease.Released{ID: doc["id"].(string), Domain: doc["domain"].(string)})
@@ -322,34 +313,6 @@ func releaseOwnerLive(t *testing.T, h virt.Hypervisor, owner string, docs []map[
 	}
 }
 
-// leaseIDs is the IDs werft --json leases lists.
-func leaseIDs(t *testing.T) []string {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	c := &cli{stdout: &out, stderr: &errOut, dial: dialLibvirt, sleep: time.Sleep}
-	if code := c.run([]string{"--json", "leases"}); code != 0 {
-		t.Fatalf("werft leases exited %d: %s", code, errOut.String())
-	}
-	var leases []lease.Lease
-	livetest.Must(t, json.Unmarshal(out.Bytes(), &leases), "parse the output of werft leases")
-	ids := []string{}
-	for _, l := range leases {
-		ids = append(ids, l.ID)
-	}
-	return ids
-}
-
-// leaseSSH runs the ssh command werft lease printed, with cmd.
-func leaseSSH(t *testing.T, ssh, cmd string) string {
-	t.Helper()
-	args := append(strings.Fields(ssh)[1:], "--", cmd)
-	out, err := exec.Command("ssh", args...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("%s -- %q: %v\n%s", ssh, cmd, err, out)
-	}
-	return strings.TrimSpace(string(out))
-}
-
 // removeLease releases a lease the test left. It refuses a lease domain
 // without the prefix of a test domain.
 func removeLease(t *testing.T, h virt.Hypervisor, prefix, id, name string) {
@@ -362,7 +325,7 @@ func removeLease(t *testing.T, h virt.Hypervisor, prefix, id, name string) {
 	}
 	dir, err := state.Root()
 	livetest.Must(t, err, "state directory")
-	if _, err := lease.Release(h, dir, prefix, id); err != nil {
+	if _, err := lease.Release(lease.Env{H: h, Dir: dir, Prefix: prefix}, id); err != nil {
 		t.Errorf("release %s in cleanup: %v", id, err)
 	}
 }

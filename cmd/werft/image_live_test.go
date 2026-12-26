@@ -3,8 +3,6 @@
 package main
 
 import (
-	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -22,7 +20,7 @@ import (
 	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/state"
-	"github.com/hk9890/werft/internal/virt"
+	"github.com/hk9890/werft/internal/virt/libvirt"
 )
 
 // identity is the machine-id, hostname file and ed25519 host key of a guest.
@@ -143,7 +141,7 @@ func regularDBusMachineID(src *livetest.Guest) {
 // inspectStockDisk reads the root file system of the stock disk. The disk
 // must hold no SSH host keys, no hostname and an empty machine-id. It returns
 // the debugfs reader of that file system.
-func inspectStockDisk(t *testing.T, h virt.Hypervisor, disk string) func(cmd string) string {
+func inspectStockDisk(t *testing.T, h *libvirt.Adapter, disk string) func(cmd string) string {
 	t.Helper()
 	debugfs := stockDebugfs(t, h, disk)
 	if ssh := debugfs("ls /etc/ssh"); !strings.Contains(ssh, "sshd_config") || strings.Contains(ssh, "ssh_host_") {
@@ -163,7 +161,7 @@ func inspectStockDisk(t *testing.T, h virt.Hypervisor, disk string) func(cmd str
 
 // stockDebugfs downloads the stock disk without root, converts it to raw, and
 // returns a function that runs a debugfs command on its largest partition.
-func stockDebugfs(t *testing.T, h virt.Hypervisor, disk string) func(cmd string) string {
+func stockDebugfs(t *testing.T, h *libvirt.Adapter, disk string) func(cmd string) string {
 	t.Helper()
 	dir := t.TempDir()
 	qcow2, raw := filepath.Join(dir, "disk.qcow2"), filepath.Join(dir, "disk.raw")
@@ -205,7 +203,7 @@ func stockDebugfs(t *testing.T, h virt.Hypervisor, disk string) func(cmd string)
 // leaseOf is a scratch guest on a qcow2 overlay of the stock disk and a copy
 // of the stock NVRAM, as a lease boots, without the host-key credential of
 // livetest.
-func leaseOf(t *testing.T, h virt.Hypervisor, name, disk, nvram string) *livetest.Guest {
+func leaseOf(t *testing.T, h *libvirt.Adapter, name, disk, nvram string) *livetest.Guest {
 	t.Helper()
 	overlay, vars := name+"-overlay.qcow2", name+"-nvram.qcow2"
 	livetest.DeleteVolumes(h, overlay, vars)
@@ -230,19 +228,6 @@ func leaseOf(t *testing.T, h virt.Hypervisor, name, disk, nvram string) *livetes
 	_, err = h.DefineDomain(strings.Join(kept, "\n"))
 	livetest.Must(t, err, "redefine "+name)
 	return g
-}
-
-// werftList runs werft --json with args and parses the JSON array it prints.
-func werftList(t *testing.T, args ...string) []map[string]any {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	c := &cli{stdout: &out, stderr: &errOut, dial: dialLibvirt}
-	if code := c.run(append([]string{"--json"}, args...)); code != 0 {
-		t.Fatalf("werft %q exited %d: %s", args, code, errOut.String())
-	}
-	var list []map[string]any
-	livetest.Must(t, json.Unmarshal(out.Bytes(), &list), "parse the output of werft "+strings.Join(args, " "))
-	return list
 }
 
 // TestSealFullLive seals the clean reset point of a scratch -full domain and
@@ -419,17 +404,10 @@ func startRepairsTheAddress(t *testing.T, l map[string]any) {
 	}
 	waitLogin := func(when string) {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Minute)
-		for {
+		livetest.Eventually(t, 3*time.Minute, "login to "+name+" "+when, func() bool {
 			got, err := leaseAttempt(ssh, "hostname")
-			if err == nil && got == name {
-				return
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("no login to %s %s within 3m: %q, %v", name, when, got, err)
-			}
-			time.Sleep(3 * time.Second)
-		}
+			return err == nil && got == name
+		})
 	}
 
 	werftJSON(t, 0, "stop", name)
@@ -452,24 +430,8 @@ func rebootLease(t *testing.T, name, ssh string) {
 	const bootID = "cat /proc/sys/kernel/random/boot_id"
 	before := leaseSSH(t, ssh, bootID)
 	_, _ = leaseAttempt(ssh, "sudo -n systemctl reboot")
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
+	livetest.Eventually(t, 3*time.Minute, "login to a new boot of "+name, func() bool {
 		now, err := leaseAttempt(ssh, bootID)
-		if err == nil && now != "" && now != before {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the ssh command of %s gives no login to a new boot within 3m: %v", name, err)
-		}
-		time.Sleep(3 * time.Second)
-	}
-}
-
-// leaseAttempt runs cmd with a time limit: a connection that the reboot cut
-// gets no reset from the guest, and ssh would wait on it for minutes.
-func leaseAttempt(ssh, cmd string) (string, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ssh", append(strings.Fields(ssh)[1:], "--", cmd)...).Output()
-	return strings.TrimSpace(string(out)), err
+		return err == nil && now != "" && now != before
+	})
 }

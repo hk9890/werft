@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/hk9890/werft/internal/state"
 )
 
 // SSHProxy connects ssh to an AF_VSOCK address.
@@ -82,7 +84,11 @@ func (o OpenSSH) Args(addr Addr, cmd string) []string {
 
 // Command is the ssh command line a person runs to reach addr.
 func (o OpenSSH) Command(addr Addr) string {
-	return "ssh " + strings.Join(o.Args(addr, ""), " ")
+	words := []string{"ssh"}
+	for _, a := range o.Args(addr, "") {
+		words = append(words, Word(a))
+	}
+	return strings.Join(words, " ")
 }
 
 // WriteConfig writes the werft ssh_config to path: it offers the werft key
@@ -112,7 +118,7 @@ func WriteConfig(path, key string, userKeys ...string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	return writeAtomic(path, b.String())
+	return state.WriteAtomic(path, []byte(b.String()))
 }
 
 // WriteHostConfig writes an ssh_config to path that reaches addr under the
@@ -137,25 +143,7 @@ func WriteHostConfig(path, alias string, addr Addr, key string) error {
 	b.WriteString("  StrictHostKeyChecking no\n")
 	b.WriteString("  UserKnownHostsFile /dev/null\n")
 	b.WriteString("  LogLevel ERROR\n")
-	return writeAtomic(path, b.String())
-}
-
-// writeAtomic replaces path as a whole: an ssh of another werft run that
-// reads it meanwhile gets the old file or the new one, never a part.
-func writeAtomic(path, content string) error {
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	if _, err := f.WriteString(content); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return state.WriteAtomic(path, []byte(b.String()))
 }
 
 // EnsureKey creates the ed25519 key pair at path unless it exists.

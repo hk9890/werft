@@ -4,6 +4,8 @@ import (
 	"net"
 	"strconv"
 
+	"libvirt.org/go/libvirtxml"
+
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/failure"
 )
@@ -17,6 +19,20 @@ func DomainAddresses(h Hypervisor, name string) (cid string, ips []string) {
 		ips = append(ips, l.IP)
 	}
 	return cid, ips
+}
+
+// VsockAddress is vsock/<cid> of the running domain, which must have a vsock
+// device.
+func VsockAddress(h Hypervisor, name string) (string, error) {
+	d, err := runningDomain(h, name)
+	if err != nil {
+		return "", err
+	}
+	cid := vsockAddress(d)
+	if cid == "" {
+		return "", failure.New(failure.Failed, "the running %s has no vsock CID", name)
+	}
+	return cid, nil
 }
 
 // DomainLeases are the IPv4 DHCP leases of the domain's MACs; a network
@@ -97,16 +113,9 @@ func CurrentIP(leases []DHCPLease) string {
 }
 
 func domainAddresses(h Hypervisor, name string) (cid string, leases []DHCPLease, err error) {
-	text, err := h.DomainXML(name, false)
+	d, err := runningDomain(h, name)
 	if err != nil {
 		return "", nil, err
-	}
-	d, err := domxml.Parse(text)
-	if err != nil {
-		return "", nil, err
-	}
-	if c, ok := domxml.VsockCID(d); ok {
-		cid = "vsock/" + strconv.FormatUint(uint64(c), 10)
 	}
 	for _, i := range domxml.Interfaces(d) {
 		if i.Network == "" || i.MAC == "" {
@@ -122,5 +131,22 @@ func domainAddresses(h Hypervisor, name string) (cid string, leases []DHCPLease,
 			}
 		}
 	}
-	return cid, leases, err
+	return vsockAddress(d), leases, err
+}
+
+func runningDomain(h Hypervisor, name string) (*libvirtxml.Domain, error) {
+	text, err := h.DomainXML(name, false)
+	if err != nil {
+		return nil, err
+	}
+	return domxml.Parse(text)
+}
+
+// vsockAddress is vsock/<cid> of d, empty when it has no vsock CID.
+func vsockAddress(d *libvirtxml.Domain) string {
+	c, ok := domxml.VsockCID(d)
+	if !ok {
+		return ""
+	}
+	return "vsock/" + strconv.FormatUint(uint64(c), 10)
 }

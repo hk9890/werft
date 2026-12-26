@@ -109,7 +109,7 @@ func newWorld(t *testing.T) *world {
 	must(t, os.WriteFile(w.key+".pub", []byte(werftPubKey+"\n"), 0o644))
 	must(t, os.WriteFile(w.userKey+".pub", []byte(userPubKey+"\n"), 0o644))
 	w.h = &recorder{Fake: w.fake, w: w}
-	w.shell = &shell{w: w, osID: "ubuntu", systemd: 259, fail: map[string]bool{}, drop: map[string]bool{}}
+	w.shell = &shell{w: w, osID: "ubuntu", systemd: 259, keyring: "/org/freedesktop/secrets/collection/login", fail: map[string]bool{}, drop: map[string]bool{}}
 	w.host = &host{w: w, display: true}
 	w.term = &terminal{w: w, tty: true, answer: true, secrets: map[string]string{
 		"GPG passphrase for the key on KEYSTICK":            passphrase,
@@ -319,6 +319,10 @@ type shell struct {
 	// userKeyOnly makes sshd accept the user's own key, and the werft key
 	// only once it is in authorized_keys.
 	userKeyOnly bool
+	// refusesWerftKey makes sshd refuse the werft key for good.
+	refusesWerftKey bool
+	// keyring is the collection that the keyring helper names.
+	keyring string
 	// fail makes a command that matches a pattern fail.
 	fail map[string]bool
 	// drop makes the connection of a command that matches a pattern drop
@@ -389,7 +393,7 @@ func (s *shell) Run(ctx context.Context, addr guest.Addr, cmd string, stdin io.R
 	case strings.Contains(cmd, "authorized_keys"):
 		s.userKeyOnly = false
 	case strings.Contains(cmd, "unlock-keyring.js"):
-		_, _ = io.WriteString(stdout, "/org/freedesktop/secrets/collection/login\n")
+		_, _ = fmt.Fprintln(stdout, s.keyring)
 	}
 	return nil
 }
@@ -414,7 +418,7 @@ func (s *shell) address(domain string) string {
 type werftKeyShell struct{ *shell }
 
 func (s werftKeyShell) Run(ctx context.Context, addr guest.Addr, cmd string, stdin io.Reader, stdout, stderr io.Writer) error {
-	if s.userKeyOnly && len(s.running()) > 0 {
+	if (s.userKeyOnly || s.refusesWerftKey) && len(s.running()) > 0 {
 		return s.refuse(stderr)
 	}
 	return s.shell.Run(ctx, addr, cmd, stdin, stdout, stderr)

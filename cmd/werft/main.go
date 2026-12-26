@@ -21,6 +21,8 @@ func main() {
 		tty:           term.IsTerminal(int(os.Stdin.Fd())),
 		readSecret:    readPassword,
 		dial:          dialLibvirt,
+		shell:         openSSH,
+		host:          hostSystem,
 		openViewer:    openViewer,
 		earlierViewer: steps.System{}.EarlierViewer,
 		diskOpened:    sshAnswers,

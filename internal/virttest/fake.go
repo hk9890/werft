@@ -93,7 +93,7 @@ func New() *Fake {
 		failures:    map[string]error{},
 		domains:     map[string]*domain{},
 		pools:       map[string]*pool{},
-		leases:      map[string][]virt.DHCPLease{},
+		leases:      map[string][]virt.DHCPLease{"default": nil},
 		nextCID:     3,
 	}
 }
@@ -526,7 +526,7 @@ func (f *Fake) DomainMetadata(name, uri string) (string, error) {
 		return "", err
 	}
 	m, ok := d.metadata[uri]
-	if !ok {
+	if !ok || d.transient {
 		return "", notFound("metadata", uri)
 	}
 	return m, nil
@@ -1063,8 +1063,12 @@ func (f *Fake) DHCPLeases(network, mac string) ([]virt.DHCPLease, error) {
 	if err := f.record("DHCPLeases", network); err != nil {
 		return nil, err
 	}
+	leases, ok := f.leases[network]
+	if !ok {
+		return nil, notFound("network", network)
+	}
 	var out []virt.DHCPLease
-	for _, l := range f.leases[network] {
+	for _, l := range leases {
 		if mac == "" || strings.EqualFold(l.MAC, mac) {
 			out = append(out, l)
 		}

@@ -109,19 +109,6 @@ func TestKeyPressesNamedKeys(t *testing.T) {
 	}
 }
 
-// fakeSSH puts an ssh in PATH that stands for the guest: body handles the
-// remote command in $last, and what it does not handle runs on this host.
-func fakeSSH(t *testing.T, body string) {
-	t.Helper()
-	bin := t.TempDir()
-	script := "#!/bin/sh\nfor last; do :; done\ncase $last in\n" + body + "\nesac\nexec sh -c \"$last\"\n"
-	if err := os.WriteFile(filepath.Join(bin, "ssh"), []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+":"+os.Getenv("PATH"))
-	t.Setenv("SHELL", "/bin/sh")
-}
-
 func TestClickPassesItsArguments(t *testing.T) {
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	lh := newLifecycleHost(t)

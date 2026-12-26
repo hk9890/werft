@@ -16,6 +16,7 @@ import (
 	"github.com/BurntSushi/toml"
 
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/state"
 )
 
 // Record is one stock version in images.toml. Name is <image>-<tier>-<version>,
@@ -143,19 +144,7 @@ func write(path string, c catalog) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	if _, err := f.Write(buf.Bytes()); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), path)
+	return state.WriteAtomic(path, buf.Bytes())
 }
 
 // nextName is the stock name <image>-<tier>-<YYYYMMDD>[-n] of day, and its

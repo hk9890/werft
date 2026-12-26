@@ -42,7 +42,8 @@ func interruptible(e *lease.Env) (stop func()) {
 }
 
 // idAndFlags parses the flags of command name, which may stand before and
-// after each of its want positional arguments, and returns the arguments.
+// after each of its want positional arguments, and returns the arguments. An
+// empty argument, as from an unset shell variable, counts as missing.
 func (c *cli) idAndFlags(fs *flag.FlagSet, name string, args []string, want int, usage string) ([]string, error) {
 	var got []string
 	for {
@@ -55,7 +56,7 @@ func (c *cli) idAndFlags(fs *flag.FlagSet, name string, args []string, want int,
 		got = append(got, fs.Arg(0))
 		args = fs.Args()[1:]
 	}
-	if len(got) != want {
+	if len(got) != want || slices.Contains(got, "") {
 		return nil, failure.New(failure.Usage, "%s takes %s", name, usage)
 	}
 	return got, nil

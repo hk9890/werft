@@ -65,6 +65,8 @@ type Run struct {
 	// Yes answers every question with yes.
 	Yes   bool
 	Sleep func(time.Duration)
+	// Now is the clock that times each try of Poll; nil means time.Now.
+	Now func() time.Time
 	// Answers, when set, holds the secrets that the runs of a batch read,
 	// so each is read once for all of them. It stays in memory.
 	Answers map[string]string
@@ -119,7 +121,9 @@ func (r *Run) Init() *Run {
 	if r.Sleep == nil {
 		r.Sleep = r.pause
 	}
-
+	if r.Now == nil {
+		r.Now = time.Now
+	}
 	return r
 }
 
@@ -197,8 +201,9 @@ func (r *Run) pause(d time.Duration) {
 }
 
 // Poll calls cond every interval until it is true. It fails with
-// failure.Timeout, "<what> within <timeout>", once timeout has passed, and
-// when the run is interrupted.
+// failure.Timeout, "<what> within <timeout>", once the calls and the pauses
+// between them took timeout, and when the run is interrupted. A call that
+// runs when timeout passes still ends.
 func (r *Run) Poll(timeout, interval time.Duration, what string, cond func() bool) error {
 	return r.poll(timeout, func(int) time.Duration { return interval }, what, cond)
 }
@@ -215,9 +220,11 @@ func (r *Run) poll(timeout time.Duration, pause func(attempt int) time.Duration,
 		if err := r.Ctx.Err(); err != nil {
 			return failure.Wrap(failure.Failed, err, "interrupted while waiting: %s", what)
 		}
+		started := r.Now()
 		if cond() {
 			return nil
 		}
+		waited += r.Now().Sub(started)
 		if waited >= timeout {
 			return failure.New(failure.Timeout, "%s within %v", what, timeout)
 		}
@@ -273,13 +280,25 @@ func (r *Run) Candidates() []guest.Addr {
 // Reach sets r.Addr to the first candidate where cmd succeeds, and reports
 // whether one did.
 func (r *Run) Reach(cmd string) bool {
+	ok, _ := r.TryReach(cmd)
+	return ok
+}
+
+// TryReach is Reach that also gives what ssh said about each candidate it
+// did not reach, as guest.LastLine reads it.
+func (r *Run) TryReach(cmd string) (ok bool, said string) {
+	var refusals []string
 	for _, a := range r.Candidates() {
-		if r.Shell.Run(r.Ctx, a, cmd, nil, io.Discard, io.Discard) == nil {
+		var stderr bytes.Buffer
+		if r.Shell.Run(r.Ctx, a, cmd, nil, io.Discard, &stderr) == nil {
 			r.Addr = a
-			return true
+			return true, ""
+		}
+		if line := guest.LastLine(stderr.String()); line != "" {
+			refusals = append(refusals, line)
 		}
 	}
-	return false
+	return false, strings.Join(refusals, "; ")
 }
 
 // Running reports whether the domain is running. An error means libvirt did

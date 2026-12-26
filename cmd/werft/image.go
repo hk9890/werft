@@ -67,7 +67,7 @@ func (c *cli) cmdSeal(args []string) error {
 	if err := c.confirm(yes, fmt.Sprintf("Seal resets %s to '%s'. Everything written since is lost. Seal it?", name, label)); err != nil {
 		return err
 	}
-	shell, key, cleanup, err := rootShell()
+	shell, key, cleanup, err := c.rootShell()
 	if err != nil {
 		return err
 	}

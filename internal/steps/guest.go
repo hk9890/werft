@@ -4,7 +4,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -19,8 +21,10 @@ import (
 	"github.com/hk9890/werft/internal/secret"
 )
 
-// sessionEnv lets an SSH command reach the bus of the desktop session.
-const sessionEnv = `env XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus`
+// userBusEnv gives an SSH command the user bus alone, for calls that can come
+// before the desktop session has a display. Every other command that needs
+// the session takes guest.SessionCommand.
+const userBusEnv = `env XDG_RUNTIME_DIR=/run/user/$(id -u) DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus`
 
 // VerifyGuestPassword checks the guest password with one sudo call right
 // after SSH comes up, so a typo costs the reset and not half an hour.
@@ -335,14 +339,23 @@ func onGuest(r *pipeline.Run, domain string, fn func() error) error {
 // the given host files into it. A boot empties it again.
 type Upload struct{ Files []string }
 
-func (Upload) Check(*pipeline.Run) error { return nil }
+func (u Upload) Check(*pipeline.Run) error {
+	if err := guest.WriteTar(io.Discard, u.files()); err != nil {
+		return failure.Wrap(failure.Usage, err, "upload")
+	}
+	return nil
+}
 
-func (u Upload) Run(r *pipeline.Run) error {
+func (u Upload) files() []guest.File {
 	files := assets.Helpers()
 	for _, f := range u.Files {
 		files = append(files, guest.File{Name: path.Base(f), Source: f})
 	}
-	if err := guest.Copy(r.Ctx, r.Shell, r.Addr, r.GuestDir, files, r.Out); err != nil {
+	return files
+}
+
+func (u Upload) Run(r *pipeline.Run) error {
+	if err := guest.Copy(r.Ctx, r.Shell, r.Addr, r.GuestDir, u.files(), r.Out); err != nil {
 		return failure.Wrap(failure.Failed, err, "could not copy the files into %s", r.Domain)
 	}
 	return nil
@@ -388,7 +401,7 @@ func noFamily(r *pipeline.Run) error {
 
 var keyringPath = regexp.MustCompile(`^/org/freedesktop/secrets/collection/[A-Za-z0-9_]+$`)
 
-const secretServiceQuery = sessionEnv + " busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.Secret.Service Collections"
+const secretServiceQuery = userBusEnv + " busctl --user get-property org.freedesktop.secrets /org/freedesktop/secrets org.freedesktop.Secret.Service Collections"
 
 // UnlockKeyring unlocks the default keyring, or creates the login keyring on
 // a base that has none, with the guest password: an automatic login leaves
@@ -405,14 +418,14 @@ func (UnlockKeyring) Run(r *pipeline.Run) error {
 		return err
 	}
 	r.Printf("Unlocking the default keyring in %s", r.Domain)
-	keyring, err := r.Output(sessionEnv+" gjs "+guest.Quote(r.GuestDir+"/unlock-keyring.js"), guest.Line(r.Secret(pipeline.GuestPassword)))
+	keyring, err := r.Output(userBusEnv+" gjs "+guest.Quote(r.GuestDir+"/unlock-keyring.js"), guest.Line(r.Secret(pipeline.GuestPassword)))
 	if err != nil {
 		return failure.Wrap(failure.Failed, err, "the password did not unlock or create the default keyring in %s", r.Domain)
 	}
 	if !keyringPath.MatchString(keyring) {
 		return failure.New(failure.Failed, "the keyring helper in %s named no keyring: %q", r.Domain, keyring)
 	}
-	if !r.Probe(sessionEnv + " busctl --user get-property org.freedesktop.secrets " + keyring + " org.freedesktop.Secret.Collection Locked | grep -qx 'b false'") {
+	if !r.Probe(userBusEnv + " busctl --user get-property org.freedesktop.secrets " + keyring + " org.freedesktop.Secret.Collection Locked | grep -qx 'b false'") {
 		return failure.New(failure.Failed, "the default keyring in %s is still locked", r.Domain)
 	}
 	return nil
@@ -549,19 +562,37 @@ type Checks struct {
 	Command string
 }
 
-func (Checks) Check(*pipeline.Run) error { return nil }
+func (c Checks) Check(*pipeline.Run) error {
+	if err := guest.WriteTar(io.Discard, c.files()); err != nil {
+		return failure.Wrap(failure.Usage, err, "checks")
+	}
+	info, err := os.Stat(filepath.Join(c.Dir, c.entry()))
+	if err != nil {
+		return failure.Wrap(failure.Usage, err, "checks: the script")
+	}
+	if info.IsDir() {
+		return failure.New(failure.Usage, "checks: the script %s in %s is a directory", c.entry(), c.Dir)
+	}
+	return nil
+}
+
+func (c Checks) files() []guest.File { return []guest.File{{Name: ".", Source: c.Dir}} }
+
+// entry is the script to run, relative to Dir.
+func (c Checks) entry() string {
+	if c.Command == "" {
+		return "run.sh"
+	}
+	return c.Command
+}
 
 func (c Checks) Run(r *pipeline.Run) error {
-	entry := c.Command
-	if entry == "" {
-		entry = "run.sh"
-	}
 	dir := r.GuestDir + "/" + path.Base(c.Dir)
-	if err := guest.Copy(r.Ctx, r.Shell, r.Addr, dir, []guest.File{{Name: ".", Source: c.Dir}}, r.Out); err != nil {
+	if err := guest.Copy(r.Ctx, r.Shell, r.Addr, dir, c.files(), r.Out); err != nil {
 		return failure.Wrap(failure.Failed, err, "could not copy the checks into %s", r.Domain)
 	}
 	r.Printf("Running the checks of %s in %s", c.Dir, r.Domain)
-	if err := r.Exec("cd "+guest.Quote(dir)+" && bash "+guest.Quote(entry), nil); err != nil {
+	if err := r.Exec("cd "+guest.Quote(dir)+" && bash "+guest.Quote(c.entry()), nil); err != nil {
 		if !exited(err) {
 			return failure.Wrap(failure.Failed, err, "could not run the checks in %s", r.Domain)
 		}

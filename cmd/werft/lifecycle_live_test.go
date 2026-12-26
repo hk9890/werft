@@ -3,12 +3,9 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/livetest"
@@ -63,54 +60,5 @@ func TestLifecycleLive(t *testing.T) {
 	}
 	if doc := werftJSON(t, 3, "stop", "werft-test-lc-none"); doc["error"] == nil {
 		t.Errorf("stop of an unknown domain = %v", doc)
-	}
-}
-
-func werftJSON(t *testing.T, code int, args ...string) map[string]any {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	c := &cli{
-		stdout: &out, stderr: &errOut, dial: dialLibvirt, sleep: time.Sleep,
-		openViewer: func(string) error { t.Fatal("a viewer opened"); return nil },
-	}
-	if got := c.run(append([]string{"--json"}, args...)); got != code {
-		t.Fatalf("werft %q exited %d, want %d\nstdout: %s\nstderr: %s", args, got, code, out.String(), errOut.String())
-	}
-	var doc map[string]any
-	livetest.Must(t, json.Unmarshal(out.Bytes(), &doc), "parse the output of werft "+strings.Join(args, " "))
-	return doc
-}
-
-func listEntry(t *testing.T, name string) map[string]any {
-	t.Helper()
-	var out, errOut bytes.Buffer
-	c := &cli{stdout: &out, stderr: &errOut, dial: dialLibvirt}
-	if code := c.run([]string{"--json", "list"}); code != 0 {
-		t.Fatalf("werft list exited %d: %s", code, errOut.String())
-	}
-	var entries []map[string]any
-	livetest.Must(t, json.Unmarshal(out.Bytes(), &entries), "parse the output of werft list")
-	for _, e := range entries {
-		if e["name"] == name {
-			return e
-		}
-	}
-	t.Fatalf("werft list has no %s: %s", name, out.String())
-	return nil
-}
-
-// waitSSH waits until the guest answers, so it has booted far enough to
-// react to an ACPI shutdown.
-func waitSSH(t *testing.T, g *livetest.Guest) {
-	t.Helper()
-	deadline := time.Now().Add(3 * time.Minute)
-	for {
-		if _, err := g.SSH("true"); err == nil {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no SSH over vsock/%d\nconsole:\n%s", g.CID, livetest.ConsoleTail(g.H, g.ConsoleVolume()))
-		}
-		time.Sleep(5 * time.Second)
 	}
 }

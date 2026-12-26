@@ -21,6 +21,7 @@ import (
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/steps"
 	"github.com/hk9890/werft/internal/virt"
+	"github.com/hk9890/werft/internal/virt/libvirt"
 )
 
 const liveRecipe = `
@@ -162,7 +163,7 @@ func TestProvisionLive(t *testing.T) {
 
 // removeClone removes the clone a provision run made, with its NVRAM and
 // its disk volume. It refuses a name without the live-test prefix.
-func removeClone(t *testing.T, h virt.Hypervisor, name string) {
+func removeClone(t *testing.T, h *libvirt.Adapter, name string) {
 	t.Helper()
 	if !strings.HasPrefix(name, livetest.DomainPrefix) {
 		t.Fatalf("clone %q does not start with %q", name, livetest.DomainPrefix)

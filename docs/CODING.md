@@ -36,7 +36,8 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   and `stop`; the handler expression of [OVERVIEW.md](OVERVIEW.md#finding-things) lists them all.
   Flags, rendering and confirmation only; policy goes in `internal/`.
 - **Real adapters**: build them only in `cmd/werft/main.go` and `cmd/werft/adapters.go`
-  (`dialLibvirt`, `buildVMRun`). Every other package takes the interfaces.
+  (`dialLibvirt`, `openSSH`, `hostSystem`). A command takes them from the fields of `cli`, and every
+  other package takes the interfaces.
 - **libvirt**: call it only through `virt.Hypervisor` (`internal/virt/virt.go`). For a new call,
   add the method to the interface, implement it in `internal/virt/libvirt/adapter.go` and in
   `internal/virttest/fake.go`. Code never runs `virsh`.
@@ -56,7 +57,7 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   `needs_confirmation`.
 - **Locks**: take `LockDomain` from `state.Root()` before a command changes a build VM;
   `c.lockedHypervisor(name)` in `cmd/werft/resetpoint.go` does both. A held lock fails with
-  `conflict`.
+  `conflict`. Exception: `stop`, and a `start` that types no disk password, take no lock.
 - **Stock catalog**: write `images.toml` only through `add` and `drop` in
   `internal/image/catalog.go`. They refuse a file with keys this werft does not know. A command that
   deletes or reverts before it writes the catalog calls `image.Writable` first, before any

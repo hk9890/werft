@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"github.com/hk9890/werft/internal/failure"
+	"github.com/hk9890/werft/internal/guest"
+	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/secret"
 	"github.com/hk9890/werft/internal/virt"
 )
@@ -28,6 +30,11 @@ type cli struct {
 	// readSecret reads a line from the terminal without echo.
 	readSecret func() (string, error)
 	dial       func() (virt.Hypervisor, error)
+	// shell makes the shell that logs in to a guest with the settings of o.
+	shell func(o guest.OpenSSH) guest.Shell
+	// host makes what the steps of prepare and provision use on the host,
+	// for the login user; out gets the output of the host tools.
+	host func(user string, out io.Writer) pipeline.Host
 	// openViewer opens a detached viewer window on a domain.
 	openViewer func(domain string) error
 	// earlierViewer reports a viewer window left open on a domain;

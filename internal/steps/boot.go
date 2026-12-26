@@ -191,10 +191,21 @@ func (WaitSSH) Check(*pipeline.Run) error { return nil }
 
 func (WaitSSH) Run(r *pipeline.Run) error { return waitSSH(r) }
 
+// waitSSH ends a timeout with the last ssh try: "Permission denied
+// (publickey)." means that the guest answered and refused the werft key, so
+// its disk is open.
 func waitSSH(r *pipeline.Run) error {
-	err := r.PollLogin(sshTimeout, "no SSH answer from "+r.Domain, func() bool { return r.Reach("true") })
-	if err != nil && r.LUKS {
-		return failure.Wrap(failure.KindOf(err), err, "look at its console (%s): an empty disk password prompt means the password went to a screen before the prompt; a prompt again after a 'wrong' or 'No key available' line means the disk refused it; nothing types it twice", ViewerCommand(r.Domain))
+	var said string
+	err := r.PollLogin(sshTimeout, "no SSH answer from "+r.Domain, func() bool {
+		var ok bool
+		ok, said = r.TryReach("true")
+		return ok
+	})
+	if failure.Is(err, failure.Timeout) && said != "" {
+		err = failure.New(failure.Timeout, "%v; the last ssh try said: %s", err, said)
+	}
+	if r.LUKS && failure.Is(err, failure.Timeout) && !strings.Contains(said, "Permission denied") {
+		return failure.Wrap(failure.Timeout, err, "look at its console (%s): an empty disk password prompt means the password went to a screen before the prompt; a prompt again after a 'wrong' or 'No key available' line means the disk refused it; nothing types it twice", ViewerCommand(r.Domain))
 	}
 	if err == nil {
 		r.Printf("SSH answers in %s at %s", r.Domain, r.Addr.Host)

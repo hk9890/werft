@@ -46,9 +46,7 @@ func TestProvisionLogEndsWithTheFailure(t *testing.T) {
 
 func TestPrepareRecipe(t *testing.T) {
 	rh := newRPHost(t)
-	saved := guestEnsureKey
-	guestEnsureKey = func(string) error { return nil }
-	t.Cleanup(func() { guestEnsureKey = saved })
+	stubKeys(t)
 
 	r := rh.run("", false, "prepare", "vm")
 	if r.code != 10 || !strings.Contains(r.stderr, "No recipe for vm, so no keyring item or pass entry for the guest password") {
@@ -117,6 +115,8 @@ func (bh *batchHost) run(args ...string) result {
 			}
 			return bh.fake, nil
 		},
+		shell:   openSSH,
+		host:    hostSystem,
 		secrets: bh,
 		readSecret: func() (string, error) {
 			bh.asked++

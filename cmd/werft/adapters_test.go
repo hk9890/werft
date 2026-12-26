@@ -28,7 +28,7 @@ func TestBuildVMRunTakesTheUserKeyFromConfig(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(tt.config), 0o600); err != nil {
 				t.Fatal(err)
 			}
-			c := &cli{dial: func() (virt.Hypervisor, error) { return rh.fake, nil }}
+			c := &cli{dial: func() (virt.Hypervisor, error) { return rh.fake, nil }, shell: openSSH, host: hostSystem}
 			r, closeRun, err := c.newBuildVMRun("vm", true, io.Discard, nil, false)
 			if err != nil {
 				t.Fatal(err)

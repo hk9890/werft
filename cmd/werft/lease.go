@@ -14,7 +14,6 @@ import (
 
 	"github.com/hk9890/werft/internal/config"
 	"github.com/hk9890/werft/internal/failure"
-	"github.com/hk9890/werft/internal/guest"
 	"github.com/hk9890/werft/internal/image"
 	"github.com/hk9890/werft/internal/lease"
 	"github.com/hk9890/werft/internal/recipe"
@@ -37,7 +36,7 @@ var clock = time.Now
 func (c *cli) leaseEnv(h virt.Hypervisor, dir state.Dir) lease.Env {
 	return lease.Env{
 		Ctx: context.Background(), H: h, Dir: dir, Prefix: leasePrefix,
-		Shell:  func(config string) guest.Shell { return guest.OpenSSH{Config: config} },
+		Shell:  c.leaseShell,
 		NewKey: guestEnsureKey, GuestDir: guestDir,
 		Secrets: c.secretStore(), Terminal: prompter{c},
 		Global: globalLock(dir),
@@ -75,19 +74,9 @@ func (c *cli) cmdLease(args []string) error {
 	memory := fs.Uint64("memory", 0, "the memory of the VM in MiB, at least 256 (default that of the stock image)")
 	cpus := fs.Uint("cpus", 0, "the vCPUs of the VM (default those of the stock image)")
 	lifetime := fs.Duration("for", lease.Lifetime, "the lifetime of the lease, from 15m to 24h")
-	if err := c.parseFlags(fs, "lease", args); err != nil {
+	images, err := c.idAndFlags(fs, "lease", args, 1, "one image name; werft images lists them")
+	if err != nil {
 		return err
-	}
-	// The flags may also follow the image: werft lease ubuntu-26-04 --tier full.
-	var img string
-	if fs.NArg() > 0 {
-		img = fs.Arg(0)
-		if err := c.parseFlags(fs, "lease", fs.Args()[1:]); err != nil {
-			return err
-		}
-	}
-	if img == "" || fs.NArg() != 0 {
-		return failure.New(failure.Usage, "lease takes one image name; werft images lists them")
 	}
 	if *tier != image.Plain && *tier != image.Full {
 		return failure.New(failure.Usage, "--tier is plain or full, not %q", *tier)
@@ -100,11 +89,8 @@ func (c *cli) cmdLease(args []string) error {
 	if set["cpus"] && *cpus == 0 {
 		return failure.New(failure.Usage, "--cpus is at least 1")
 	}
-	if *lifetime < lease.MinLifetime || *lifetime > lease.MaxLifetime {
-		return failure.New(failure.Usage, "--for is a duration from 15m to 24h, such as 2h, not %v", *lifetime)
-	}
-	if *desktop && *lifetime < lease.MinDesktopLifetime {
-		return failure.New(failure.Usage, "--for is at least 30m with --desktop, not %v", *lifetime)
+	if err := lease.CheckLifetime(*lifetime, *desktop); err != nil {
+		return err
 	}
 	dir, err := state.Root()
 	if err != nil {
@@ -113,7 +99,7 @@ func (c *cli) cmdLease(args []string) error {
 	if *stock != "" && !set["tier"] {
 		*tier = ""
 	}
-	rec, err := lease.Resolve(dir.Images(), img, *tier, *stock)
+	rec, err := lease.Resolve(dir.Images(), images[0], *tier, *stock)
 	if err != nil {
 		return err
 	}
@@ -218,7 +204,7 @@ func (c *cli) cmdRelease(args []string) error {
 		return c.releaseOwner(e, *owner)
 	}
 	id := fs.Arg(0)
-	domain, err := lease.Release(e.H, e.Dir, e.Prefix, id)
+	domain, err := lease.Release(e, id)
 	if err != nil {
 		return err
 	}
@@ -286,19 +272,9 @@ func (c *cli) cmdLeases(args []string) error {
 func (c *cli) cmdExtend(args []string) error {
 	fs := flag.NewFlagSet("extend", flag.ContinueOnError)
 	by := fs.Duration("for", lease.Lifetime, "the time to add to the expiry, such as 1h or 30m")
-	if err := c.parseFlags(fs, "extend", args); err != nil {
+	ids, err := c.idAndFlags(fs, "extend", args, 1, "one lease id")
+	if err != nil {
 		return err
-	}
-	// The flags may also follow the lease id: werft extend abc123 --for 1h.
-	var id string
-	if fs.NArg() > 0 {
-		id = fs.Arg(0)
-		if err := c.parseFlags(fs, "extend", fs.Args()[1:]); err != nil {
-			return err
-		}
-	}
-	if id == "" || fs.NArg() != 0 {
-		return failure.New(failure.Usage, "extend takes one lease id")
 	}
 	e, done, err := c.leaseHost()
 	if err != nil {
@@ -306,7 +282,7 @@ func (c *cli) cmdExtend(args []string) error {
 	}
 	defer done()
 	c.reapFirst(e)
-	l, err := lease.Extend(e, id, *by)
+	l, err := lease.Extend(e, ids[0], *by)
 	if err != nil {
 		return err
 	}

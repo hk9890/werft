@@ -4,8 +4,6 @@ package main
 
 import (
 	"fmt"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,7 +13,7 @@ import (
 
 	"github.com/hk9890/werft/internal/domxml"
 	"github.com/hk9890/werft/internal/livetest"
-	"github.com/hk9890/werft/internal/virt"
+	"github.com/hk9890/werft/internal/virt/libvirt"
 )
 
 const (
@@ -41,15 +39,6 @@ func mark(g *livetest.Guest, text string, withVar bool) {
 func guestState(g *livetest.Guest) string {
 	g.T.Helper()
 	return strings.TrimSpace(g.Run(fmt.Sprintf("cat %s; test -e %s && echo var || echo novar", marker, efiVarPath)))
-}
-
-func isolate(t *testing.T) {
-	t.Helper()
-	t.Setenv("XDG_STATE_HOME", t.TempDir())
-	config := filepath.Join(t.TempDir(), "werft", "config.toml")
-	livetest.Must(t, os.MkdirAll(filepath.Dir(config), 0o700), "create config directory")
-	livetest.Must(t, os.WriteFile(config, []byte(fmt.Sprintf("pool = %q\n", livetest.Pool)), 0o600), "write config")
-	t.Setenv("XDG_CONFIG_HOME", filepath.Dir(filepath.Dir(config)))
 }
 
 // TestResetPointsLive takes a reset point with werft snapshot, changes disk
@@ -122,7 +111,7 @@ func TestGuardRefusesRawNVRAMLive(t *testing.T) {
 // toRawNVRAM gives the guest a raw NVRAM volume <name>_VARS.fd and firmware
 // autoselection, as vm's build VMs have, and removes the volume when the
 // test ends.
-func toRawNVRAM(t *testing.T, h virt.Hypervisor, g *livetest.Guest) string {
+func toRawNVRAM(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) string {
 	t.Helper()
 	raw := g.Name + "_VARS.fd"
 	livetest.DeleteVolumes(h, raw)
@@ -208,7 +197,7 @@ func TestMigrateLive(t *testing.T) {
 
 // guestOn is a scratch guest that boots from the disk and NVRAM volumes in
 // place of its own.
-func guestOn(t *testing.T, h virt.Hypervisor, name, disk, vars string) *livetest.Guest {
+func guestOn(t *testing.T, h *libvirt.Adapter, name, disk, vars string) *livetest.Guest {
 	t.Helper()
 	g := livetest.NewGuest(t, h, name)
 	text, err := h.DomainXML(name, true)
@@ -293,7 +282,7 @@ func TestSecureBootMigrateLive(t *testing.T) {
 // toSecureBoot gives the guest the firmware, NVRAM, SMM and cdrom of a build
 // VM virt-manager installs, with a raw NVRAM volume <name>_VARS.fd that is
 // removed when the test ends.
-func toSecureBoot(t *testing.T, h virt.Hypervisor, g *livetest.Guest) {
+func toSecureBoot(t *testing.T, h *libvirt.Adapter, g *livetest.Guest) {
 	t.Helper()
 	raw := g.Name + "_VARS.fd"
 	livetest.DeleteVolumes(h, raw)

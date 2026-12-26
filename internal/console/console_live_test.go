@@ -1,6 +1,6 @@
 //go:build live
 
-package console
+package console_test
 
 import (
 	"bytes"
@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/hk9890/werft/internal/console"
 	"github.com/hk9890/werft/internal/livetest"
 	"github.com/hk9890/werft/internal/virt"
 )
@@ -27,7 +28,7 @@ func TestDarkAndWakeLive(t *testing.T) {
 	// The Linux console blanks after one minute without input, and a key
 	// press unblanks it, as a login screen does after its idle delay.
 	g.Run(`printf '\033[9;1]' >/dev/tty1`)
-	img, err := Decode(waitFor(t, h, g.Name, true, 65*time.Second, 2*time.Minute))
+	img, err := console.Decode(waitFor(t, h, g.Name, true, 65*time.Second, 2*time.Minute))
 	livetest.Must(t, err, "decode the screen of the blanked display")
 	if !lit(img) {
 		t.Fatal("the blanked display is all black, not the QEMU placeholder")
@@ -36,11 +37,11 @@ func TestDarkAndWakeLive(t *testing.T) {
 	// Control: without a key press the display stays blank, so the picture
 	// after the wake key comes from the key.
 	time.Sleep(5 * time.Second)
-	if dark, err := Dark(screenshot(t, h, g.Name)); err != nil || !dark {
+	if dark, err := console.Dark(screenshot(t, h, g.Name)); err != nil || !dark {
 		t.Fatalf("the blanked display came back by itself: Dark = %v, %v", dark, err)
 	}
 
-	livetest.Must(t, Wake(h, g.Name), "press the wake key")
+	livetest.Must(t, console.Wake(h, g.Name), "press the wake key")
 	waitFor(t, h, g.Name, false, 2*time.Second, 10*time.Second)
 }
 
@@ -75,7 +76,7 @@ func waitFor(t *testing.T, h virt.Hypervisor, domain string, want bool, first, t
 	deadline := time.Now().Add(timeout)
 	for {
 		shot := screenshot(t, h, domain)
-		if dark, err := Dark(shot); err == nil && dark == want {
+		if dark, err := console.Dark(shot); err == nil && dark == want {
 			return shot
 		}
 		if time.Now().After(deadline) {

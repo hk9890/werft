@@ -5,7 +5,8 @@ names. [examples/recipe.toml](../../examples/recipe.toml) is a small complete on
 
 Paths are relative to the recipe, and `~/` is your home directory. Pass a recipe with `--recipe`, or
 name it in [`config.toml`](configuration.md#configtoml). Before any step runs, werft checks the keys,
-the files and the order rules that [Steps](#steps) marks as checked.
+the files and the order rules that [Steps](#steps) marks as checked. `upload` and `checks` copy regular
+files only: werft refuses a symlink, and a `checks` directory without its script.
 
 ```toml
 [guest_password]              # keyring item, else pass entry, else the prompt at the terminal

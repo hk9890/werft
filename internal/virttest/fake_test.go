@@ -368,3 +368,33 @@ func TestSnapshotsRestoreTheDisk(t *testing.T) {
 		t.Errorf("revert to native = %v, disk %q", err, disk())
 	}
 }
+
+func TestATransientDomainHasNoMetadata(t *testing.T) {
+	f := virttest.New()
+	if _, err := f.DefineDomain(vmXML); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.SetDomainMetadata("vm1", "urn:x", "x", "<x/>"); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.StartDomain("vm1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := f.DomainMetadata("vm1", "urn:x"); err != nil || got == "" {
+		t.Fatalf("control: metadata of the persistent domain = %q, %v", got, err)
+	}
+	if err := f.UndefineDomain("vm1", virt.UndefineKeepNVRAM); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.DomainMetadata("vm1", "urn:x")
+	mustKind(t, err, failure.NotFound)
+}
+
+func TestDHCPLeasesOfAnUnknownNetwork(t *testing.T) {
+	f := virttest.New()
+	if ls, err := f.DHCPLeases("default", ""); err != nil || len(ls) != 0 {
+		t.Errorf("leases of default = %+v, %v, want none", ls, err)
+	}
+	_, err := f.DHCPLeases("other", "")
+	mustKind(t, err, failure.NotFound)
+}

@@ -41,7 +41,7 @@ func (rh *rpHost) run(stdin string, tty bool, args ...string) result {
 	var out, errOut bytes.Buffer
 	c := &cli{
 		stdin: strings.NewReader(stdin), stdout: &out, stderr: &errOut, tty: tty,
-		dial: func() (virt.Hypervisor, error) { return rh.fake, nil },
+		dial: func() (virt.Hypervisor, error) { return rh.fake, nil }, shell: openSSH, host: hostSystem,
 	}
 	code := c.run(args)
 	return result{code: code, stdout: out.String(), stderr: errOut.String()}

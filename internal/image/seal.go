@@ -504,10 +504,16 @@ func (s *Seal) seal(e Env, rec *Record, password string) error {
 	if rec.Systemd, err = systemdFact(out.String()); err != nil {
 		return err
 	}
-	return r.Poll(shutdownTimeout, 2*time.Second, rec.Name+" did not power off", func() bool {
-		state, err := e.H.DomainState(rec.Name)
-		return err == nil && state == virt.StateShutOff
+	var stateErr error
+	err = r.Poll(shutdownTimeout, 2*time.Second, rec.Name+" did not power off", func() bool {
+		var state virt.State
+		state, stateErr = e.H.DomainState(rec.Name)
+		return stateErr != nil || state == virt.StateShutOff
 	})
+	if stateErr != nil {
+		return failure.Wrap(failure.KindOf(stateErr), stateErr, "could not read the state of %s while it powers off", rec.Name)
+	}
+	return err
 }
 
 // recordSystemd is how the user makes the reset point record the systemd
@@ -533,11 +539,8 @@ func (s *Seal) script(e Env) string {
 // DHCP lease of a guest that takes a second one during boot.
 func (s *Seal) rootAddr(e Env, r *pipeline.Run, name string) (guest.Addr, error) {
 	if !s.tcp {
-		cid, err := vsockCID(e.H, name)
-		if err != nil {
-			return guest.Addr{}, err
-		}
-		return guest.Addr{User: "root", Host: fmt.Sprintf("vsock/%d", cid)}, nil
+		host, err := virt.VsockAddress(e.H, name)
+		return guest.Addr{User: "root", Host: host}, err
 	}
 	e.printf("Waiting up to %v for a DHCP lease of %s", bootTimeout, name)
 	var ip string
@@ -554,22 +557,6 @@ func (s *Seal) rootAddr(e Env, r *pipeline.Run, name string) (guest.Addr, error)
 		return guest.Addr{}, err
 	}
 	return guest.Addr{User: "root", Host: ip}, nil
-}
-
-func vsockCID(h virt.Hypervisor, name string) (uint32, error) {
-	text, err := h.DomainXML(name, false)
-	if err != nil {
-		return 0, err
-	}
-	d, err := domxml.Parse(text)
-	if err != nil {
-		return 0, err
-	}
-	cid, ok := domxml.VsockCID(d)
-	if !ok {
-		return 0, failure.New(failure.Failed, "the running %s has no vsock CID", name)
-	}
-	return cid, nil
 }
 
 // systemdFact reads the systemd version the seal script prints.

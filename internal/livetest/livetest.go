@@ -77,7 +77,20 @@ func Must(t *testing.T, err error, what string) {
 	}
 }
 
-func EnsurePool(t *testing.T, h virt.Hypervisor) {
+// Eventually polls check every 2 s until it holds, and fails the test when
+// timeout passes first.
+func Eventually(t *testing.T, timeout time.Duration, what string, check func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for !check() {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: not within %v", what, timeout)
+		}
+		time.Sleep(2 * time.Second)
+	}
+}
+
+func EnsurePool(t *testing.T, h *libvirt.Adapter) {
 	t.Helper()
 	Must(t, virt.EnsurePool(h, Pool, PoolPath), "ensure pool "+Pool)
 }
@@ -87,7 +100,7 @@ func EnsurePool(t *testing.T, h virt.Hypervisor) {
 // marker file next to the lock records a finished upload, so a volume that
 // an interrupted run left half written is uploaded again. The lock keeps
 // runs in parallel from using a volume while one of them uploads it.
-func BaseImage(t *testing.T, h virt.Hypervisor, image string) string {
+func BaseImage(t *testing.T, h *libvirt.Adapter, image string) string {
 	t.Helper()
 	cache := filepath.Join(os.Getenv("HOME"), ".cache/werft")
 	Must(t, os.MkdirAll(cache, 0o755), "create "+cache)
@@ -116,7 +129,7 @@ func BaseImage(t *testing.T, h virt.Hypervisor, image string) string {
 }
 
 // Upload copies a host file into a new raw volume.
-func Upload(t *testing.T, h virt.Hypervisor, name, file string) {
+func Upload(t *testing.T, h *libvirt.Adapter, name, file string) {
 	t.Helper()
 	f, err := os.Open(file)
 	Must(t, err, "open "+file)
@@ -130,7 +143,7 @@ func Upload(t *testing.T, h virt.Hypervisor, name, file string) {
 }
 
 // Overlay creates a 10 GiB qcow2 volume backed by base and returns its path.
-func Overlay(t *testing.T, h virt.Hypervisor, name, base string) string {
+func Overlay(t *testing.T, h *libvirt.Adapter, name, base string) string {
 	t.Helper()
 	xml := fmt.Sprintf(`<volume><name>%s</name><capacity unit='G'>10</capacity>
 <target><format type='qcow2'/></target>
@@ -142,7 +155,7 @@ func Overlay(t *testing.T, h virt.Hypervisor, name, base string) string {
 
 // QCOW2Vars converts the raw OVMF vars template into a qcow2 volume, the
 // format that lets libvirt snapshot the NVRAM, and returns its path.
-func QCOW2Vars(t *testing.T, h virt.Hypervisor, name string) string {
+func QCOW2Vars(t *testing.T, h *libvirt.Adapter, name string) string {
 	t.Helper()
 	raw := name + ".raw"
 	Upload(t, h, raw, ovmfVars)
@@ -169,7 +182,7 @@ func NewKey(t *testing.T) Key {
 // RemoveDomain forces off and undefines a domain, with its snapshot
 // metadata, and ignores a domain that is gone. It refuses a name without
 // DomainPrefix, so it never touches a domain a live test did not create.
-func RemoveDomain(t *testing.T, h virt.Hypervisor, name string) {
+func RemoveDomain(t *testing.T, h *libvirt.Adapter, name string) {
 	t.Helper()
 	if !strings.HasPrefix(name, DomainPrefix) {
 		t.Fatalf("live test domain %q does not start with %q", name, DomainPrefix)
@@ -180,7 +193,7 @@ func RemoveDomain(t *testing.T, h virt.Hypervisor, name string) {
 
 // DeleteVolumes ignores a volume that is gone. It refreshes the pool first,
 // so it also finds a file QEMU created, such as a console log.
-func DeleteVolumes(h virt.Hypervisor, names ...string) {
+func DeleteVolumes(h *libvirt.Adapter, names ...string) {
 	_ = refresh(h)
 	for _, name := range names {
 		_ = h.DeleteVolume(Pool, name)
@@ -189,7 +202,7 @@ func DeleteVolumes(h virt.Hypervisor, names ...string) {
 
 // ConsoleTail is the last 60 lines of a serial log volume. It reads through
 // the pool, which needs no root.
-func ConsoleTail(h virt.Hypervisor, volume string) string {
+func ConsoleTail(h *libvirt.Adapter, volume string) string {
 	_ = refresh(h)
 	var buf bytes.Buffer
 	if err := h.DownloadVolume(Pool, volume, &buf); err != nil {
@@ -205,7 +218,7 @@ func ConsoleTail(h virt.Hypervisor, volume string) string {
 // refresh makes the pool list files QEMU created, such as a console log.
 // libvirt refuses it while another run builds a volume in the pool, so it
 // tries again for some seconds.
-func refresh(h virt.Hypervisor) error {
+func refresh(h *libvirt.Adapter) error {
 	var err error
 	for range 15 {
 		if err = h.RefreshPool(Pool); err == nil {
@@ -234,7 +247,7 @@ var (
 // NewTCPGuest made it.
 type Guest struct {
 	T    *testing.T
-	H    virt.Hypervisor
+	H    *libvirt.Adapter
 	Name string
 	Key  Key
 	CID  uint32
@@ -255,7 +268,7 @@ func (g *Guest) volumes() []string {
 // NewGuest defines the domain name, shut off. It first removes what an
 // earlier run left under that name, and removes the domain and its volumes
 // when the test ends, unless the test failed and WERFT_TEST_KEEP is set.
-func NewGuest(t *testing.T, h virt.Hypervisor, name string) *Guest {
+func NewGuest(t *testing.T, h *libvirt.Adapter, name string) *Guest {
 	t.Helper()
 	g := &Guest{T: t, H: h, Name: name}
 	g.define(Image(t))
@@ -264,7 +277,7 @@ func NewGuest(t *testing.T, h virt.Hypervisor, name string) *Guest {
 
 // NewTCPGuest is NewGuest for a systemd 255 image. The guest has no vsock
 // device, and its only credential is tmpfiles.extra.
-func NewTCPGuest(t *testing.T, h virt.Hypervisor, name string) *Guest {
+func NewTCPGuest(t *testing.T, h *libvirt.Adapter, name string) *Guest {
 	t.Helper()
 	g := &Guest{T: t, H: h, Name: name, tcp: true}
 	g.define(Image255(t))
@@ -450,18 +463,11 @@ func (g *Guest) Poweroff() {
 
 func (g *Guest) WaitShutOff(timeout time.Duration) {
 	g.T.Helper()
-	deadline := time.Now().Add(timeout)
-	for {
+	Eventually(g.T, timeout, g.Name+" shut off", func() bool {
 		state, err := g.H.DomainState(g.Name)
 		Must(g.T, err, "domain state")
-		if state == virt.StateShutOff {
-			return
-		}
-		if time.Now().After(deadline) {
-			g.T.Fatalf("%s did not shut off within %v", g.Name, timeout)
-		}
-		time.Sleep(2 * time.Second)
-	}
+		return state == virt.StateShutOff
+	})
 }
 
 func (g *Guest) host() string {

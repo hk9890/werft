@@ -68,7 +68,7 @@ func TestReleaseAfterHostRebootDeletesTheOverlay(t *testing.T) {
 	if _, _, err := f.VolumeByPath("/werft/" + l.Domain + ".qcow2"); !failure.Is(err, failure.NotFound) {
 		t.Fatalf("control: the overlay is found in an inactive pool: %v", err)
 	}
-	if name, err := lease.Release(f, e.Dir, "werft-", l.ID); err != nil || name != l.Domain {
+	if name, err := lease.Release(e, l.ID); err != nil || name != l.Domain {
 		t.Fatalf("Release = %q, %v", name, err)
 	}
 	if volumes, _ := f.Volumes("werft"); slices.Contains(volumes, l.Domain+".qcow2") {
@@ -85,7 +85,7 @@ func TestReleaseKeepsTheLeaseWhenThePoolDoesNotStart(t *testing.T) {
 	must(t, err)
 	f.RebootHost()
 	f.FailOn("StartPool", failure.New(failure.Failed, "injected"))
-	if _, err := lease.Release(f, e.Dir, "werft-", l.ID); err == nil || !strings.Contains(err.Error(), "virsh -c qemu:///system pool-start werft") {
+	if _, err := lease.Release(e, l.ID); err == nil || !strings.Contains(err.Error(), "virsh -c qemu:///system pool-start werft") {
 		t.Fatalf("Release with a pool that does not start = %v, want the command that starts it", err)
 	}
 	if _, err := f.Domain(l.Domain); err != nil {
