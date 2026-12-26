@@ -674,6 +674,62 @@ func (u *undefineHook) UndefineDomain(name string, flags virt.UndefineFlags) err
 	return u.Fake.UndefineDomain(name, flags)
 }
 
+// TestSealKeepsTheVolumesOfAVMStartedAtItsRemoval: libvirt undefines a running
+// domain, which then runs on, on its volumes.
+func TestSealKeepsTheVolumesOfAVMStartedAtItsRemoval(t *testing.T) {
+	f := fullWorld(t)
+	e := env(t, f, &shell{f: f})
+	e.H = &undefineHook{Fake: f, domain: "vm-full", hook: func() { must(t, f.StartDomain("vm-full")) }}
+	var out bytes.Buffer
+	e.Out = &out
+	s, err := image.Plan(f, "vm-full", "clean")
+	must(t, err)
+	_, err = s.Run(e)
+	must(t, err)
+	if left := fullLeft(t, f); len(left) != 3 || !strings.Contains(out.String(), "its volumes stay") {
+		t.Errorf("left of the running vm-full: %q, output:\n%s", left, out.String())
+	}
+}
+
+// TestSealKeepsAFullVMThatProvisionCannotMake: without the build VM of the
+// image, the -full VM is the only source of the full tier.
+func TestSealKeepsAFullVMThatProvisionCannotMake(t *testing.T) {
+	f := fullWorld(t)
+	must(t, f.UndefineDomain("vm", virt.UndefineKeepNVRAM|virt.UndefineSnapshots))
+	s, err := image.Plan(f, "vm-full", "clean")
+	must(t, err)
+	if s.DeletesBuildVM {
+		t.Error("the plan deletes vm-full without a build VM vm")
+	}
+	_, err = s.Run(env(t, f, &shell{f: f}))
+	must(t, err)
+	if left := fullLeft(t, f); len(left) != 3 {
+		t.Errorf("left of vm-full: %q, want the domain and both volumes", left)
+	}
+}
+
+// TestInterruptedSealKeepsTheFullBuildVM: an interrupt after the guest is off
+// comes too late for the stock image, but not for the build VM.
+func TestInterruptedSealKeepsTheFullBuildVM(t *testing.T) {
+	f := fullWorld(t)
+	e := env(t, f, &shell{f: f})
+	ctx, cancel := context.WithCancel(context.Background())
+	calls := 0
+	e.Ctx, e.Global = ctx, func() (func(), error) {
+		if calls++; calls > 1 {
+			cancel()
+		}
+		return func() {}, nil
+	}
+	s, err := image.Plan(f, "vm-full", "clean")
+	must(t, err)
+	_, err = s.Run(e)
+	must(t, err)
+	if left := fullLeft(t, f); len(left) != 3 {
+		t.Errorf("left of vm-full after an interrupt: %q, want the domain and both volumes", left)
+	}
+}
+
 func TestFailedSealKeepsTheFullBuildVM(t *testing.T) {
 	tests := map[string]func(f *virttest.Fake, e *image.Env){
 		"seal script": func(f *virttest.Fake, e *image.Env) {
@@ -706,13 +762,22 @@ func TestFailedSealKeepsTheFullBuildVM(t *testing.T) {
 	}
 }
 
-// startsBuildVM starts vm-full during the seal, as virt-manager can.
-type startsBuildVM struct{ shell }
+// startsBuildVM starts vm-full during the seal, as virt-manager can, and stops
+// it again with stops.
+type startsBuildVM struct {
+	shell
+	stops bool
+}
 
 func (s *startsBuildVM) Run(ctx context.Context, addr guest.Addr, cmd string, in io.Reader, stdout, stderr io.Writer) error {
 	err := s.shell.Run(ctx, addr, cmd, in, stdout, stderr)
 	if strings.HasPrefix(cmd, "sh -c") {
-		s.f.SetState("vm-full", virt.StateRunning)
+		if err := s.f.StartDomain("vm-full"); err != nil {
+			return err
+		}
+		if s.stops {
+			return s.f.DestroyDomain("vm-full")
+		}
 	}
 	return err
 }
@@ -727,8 +792,9 @@ func TestSealSucceedsWhenTheFullBuildVMStays(t *testing.T) {
 		left int
 		want string
 	}{
-		{"started during the seal", func(f *virttest.Fake) guest.Shell { return &startsBuildVM{shell{f: f}} }, false, 3, "it is running"},
-		{"volume delete fails", func(f *virttest.Fake) guest.Shell { return &shell{f: f} }, true, 2, "pool busy"},
+		{"started during the seal", func(f *virttest.Fake) guest.Shell { return &startsBuildVM{shell: shell{f: f}} }, false, 3, "it is running"},
+		{"volume delete fails", func(f *virttest.Fake) guest.Shell { return &shell{f: f} }, true, 1, "vol-delete --pool default vm-full.qcow2"},
+		{"ran during the seal", func(f *virttest.Fake) guest.Shell { return &startsBuildVM{shell: shell{f: f}, stops: true} }, false, 3, "it ran during the seal"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

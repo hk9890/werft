@@ -245,6 +245,8 @@ func TestSealFullLive(t *testing.T) {
 	t.Cleanup(func() { leasePrefix = old })
 
 	img := prefix + "vm"
+	// The build VM of the image: without it, seal keeps the -full domain.
+	livetest.NewGuest(t, h, img)
 	src := livetest.NewGuest(t, h, img+"-full")
 	u, err := user.Current()
 	livetest.Must(t, err, "current user")

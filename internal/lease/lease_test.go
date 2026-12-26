@@ -92,8 +92,8 @@ func TestStartWithoutADefinitionNamesTheRemedy(t *testing.T) {
 	plain, full := record(), record()
 	full.Tier, full.Source = image.Full, "vm-full"
 	for want, rec := range map[string]image.Record{
-		"leases; seal vm again":                                   plain,
-		"leases; run werft provision vm, then seal vm-full again": full,
+		"leases; seal vm again": plain,
+		"leases; seal vm-full again; when it is gone, werft provision vm makes it": full,
 	} {
 		rec.Domain = ""
 		_, err := lease.Start(env(t, world(t), &shell{up: true}), rec, lease.Options{Owner: "agent"})

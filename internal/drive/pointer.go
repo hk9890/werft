@@ -34,10 +34,10 @@ func Click(h virt.Hypervisor, domain string, x, y int, button virt.Button, count
 		return failure.Wrap(failure.Failed, err, "the definition of %s", domain)
 	}
 	if !domxml.HasTablet(d) {
-		return failure.New(failure.Unsupported, "%s has no tablet input device, so a click cannot name a place on its screen; add one to the build VM and seal it again", domain)
+		return failure.New(failure.Unsupported, "%s has no tablet input device, so a click cannot name a place on its screen; %s", domain, resealHint("add one to the build VM"))
 	}
 	if !domxml.VMPortOff(d) {
-		warn(fmt.Sprintf("%s does not turn vmport off, so its VMware mouse can take the pointer and the click can land elsewhere; take a screenshot to see where it landed, and set <vmport state='off'/> in the build VM and seal it again", domain))
+		warn(fmt.Sprintf("%s does not turn vmport off, so its VMware mouse can take the pointer and the click can land elsewhere; take a screenshot to see where it landed, and %s", domain, resealHint("set <vmport state='off'/> in the build VM")))
 	}
 	width, height, err := screenSize(h, domain)
 	if err != nil {
@@ -60,6 +60,12 @@ func Click(h virt.Hypervisor, domain string, x, y int, button virt.Button, count
 	}
 	sleep(Settle)
 	return nil
+}
+
+// resealHint is how a change of the VM hardware reaches a lease. A provision
+// starts from the definition that provision-base holds.
+func resealHint(change string) string {
+	return change + ", retake its provision-base, and seal it again; the full tier needs a new werft provision before its seal"
 }
 
 // onAxis is the middle of pixel p of size pixels on the axis of the tablet.

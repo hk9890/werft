@@ -103,3 +103,37 @@ func TestFailedResetOfTheBuildVMIsAWarning(t *testing.T) {
 		t.Errorf("testvm is %s and was reset %d times; want it running and one reset", s, w.count(reverted))
 	}
 }
+
+// TestProvisionKeepsWorkInTheBuildVM: a build VM that ran since the clone, and
+// is off again, can hold work that no clone has.
+func TestProvisionKeepsWorkInTheBuildVM(t *testing.T) {
+	w := newWorld(t)
+	w.shell.onRun = func(cmd string) {
+		if strings.Contains(cmd, "systemd-id128 new") {
+			must(t, w.fake.StartDomain(vm))
+			must(t, w.fake.DestroyDomain(vm))
+		}
+	}
+	if _, err := provision(t, w, true); err != nil {
+		t.Fatalf("provision: %v", err)
+	}
+	if n := w.count(reverted); n != 1 || !strings.Contains(w.out.String(), "warning: testvm is not reset") {
+		t.Errorf("the build VM was reset %d times, output:\n%s", n, w.out.String())
+	}
+}
+
+// TestProvisionRefusesLeftoverVolumesFirst: a half-done removal of testvm-full
+// leaves a volume without a VM, and the copy would fail on its name.
+func TestProvisionRefusesLeftoverVolumesFirst(t *testing.T) {
+	w := newWorld(t)
+	w.defineClone()
+	must(t, w.fake.UndefineDomain("testvm-full", virt.UndefineKeepNVRAM))
+	must(t, w.fake.DeleteVolume("default", "testvm-full.qcow2"))
+	_, err := provision(t, w, true)
+	if !failure.Is(err, failure.Conflict) || !strings.Contains(err.Error(), "vol-delete --pool nvram testvm-full_VARS.qcow2") {
+		t.Fatalf("err = %v, want a conflict that names the volume", err)
+	}
+	if n := w.count(reverted); n != 0 {
+		t.Error("provision reset the build VM")
+	}
+}

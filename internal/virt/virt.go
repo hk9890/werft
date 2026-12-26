@@ -169,6 +169,9 @@ type Volume struct {
 type VolumeInfo struct {
 	Capacity   uint64
 	Allocation uint64
+	// Written is the time of the last write to the file, as text to compare
+	// with an earlier one. It is empty when libvirt gives none.
+	Written string
 }
 
 type DHCPLease struct {

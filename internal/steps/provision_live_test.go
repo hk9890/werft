@@ -90,9 +90,17 @@ func TestProvisionLive(t *testing.T) {
 
 	livetest.Must(t, resetpoint.Take(h, g.Name, "base", false), "take the reset point")
 	// Control: a file written after the reset point is there until the reset.
+	before, err := virt.LastWrites(h, g.Name)
+	livetest.Must(t, err, "last write to the disk")
+	if again, err := virt.LastWrites(h, g.Name); err != nil || again != before {
+		t.Errorf("the last write changed from %q to %q, %v, without a boot", before, again, err)
+	}
 	g.Boot()
 	g.Run("touch /root/stale && test -e /root/stale && sync")
 	g.Poweroff()
+	if after, err := virt.LastWrites(h, g.Name); err != nil || after == before {
+		t.Errorf("a boot left the last write at %q, %v", after, err)
+	}
 
 	dir := t.TempDir()
 	livetest.Must(t, os.WriteFile(filepath.Join(dir, "mark.sh"), []byte("touch /root/werft-ran\nhead -c 200M /dev/urandom >/root/bulk && sync\necho machine-id=$(cat /etc/machine-id)\n"), 0o644), "write mark.sh")

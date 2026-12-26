@@ -50,6 +50,15 @@ type Record struct {
 	Domain string `toml:"domain" json:"-"`
 }
 
+// SealAgain is how the user makes a new version of the image. A seal of the
+// full tier deletes its build VM, which provision makes again.
+func (r Record) SealAgain() string {
+	if r.Tier == Full {
+		return fmt.Sprintf("seal %s again; when it is gone, werft provision %s makes it", r.Source, r.Image)
+	}
+	return fmt.Sprintf("seal %s again", r.Source)
+}
+
 // catalog is the content of images.toml. Removed is the name of every record
 // that prune deleted: seal numbers past every name the catalog ever held, so
 // a name never comes back with other content. werft before prune ignores it.

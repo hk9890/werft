@@ -1,9 +1,11 @@
 package steps
 
 import (
+	"github.com/hk9890/werft/internal/failure"
 	"github.com/hk9890/werft/internal/pipeline"
 	"github.com/hk9890/werft/internal/recipe"
 	"github.com/hk9890/werft/internal/resetpoint"
+	"github.com/hk9890/werft/internal/virt"
 )
 
 // Provision runs the recipe on the build VM of r. After a run that succeeded,
@@ -36,9 +38,9 @@ func cloneBase(rec *recipe.Recipe) string {
 	return ""
 }
 
-// resetBuildVM keeps the state of the build VM when the clone step was skipped
-// or the clone has no reset point. A reset that fails is a warning: the clone
-// holds the result.
+// resetBuildVM keeps the state of the build VM when the clone step was skipped,
+// the clone has no reset point, or the build VM ran since the clone. A reset
+// that fails is a warning: the clone holds the result.
 func resetBuildVM(r *pipeline.Run, label string) {
 	if r.Domain == r.BuildVM {
 		return
@@ -47,6 +49,16 @@ func resetBuildVM(r *pipeline.Run, label string) {
 	if err == nil && len(points) == 0 {
 		r.Printf("%s has no reset point, so %s keeps its state", r.Domain, r.BuildVM)
 		return
+	}
+	if err == nil {
+		err = resetpoint.CheckRevert(r.H, r.BuildVM, label)
+	}
+	var writes string
+	if err == nil {
+		writes, err = virt.LastWrites(r.H, r.BuildVM)
+	}
+	if err == nil && writes != r.CloneWrites {
+		err = failure.New(failure.Conflict, "it ran after werft cloned it")
 	}
 	if err == nil {
 		r.Printf("Resetting %s to '%s'; %s holds the result", r.BuildVM, label, r.Domain)

@@ -1,7 +1,10 @@
 package steps
 
 import (
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"libvirt.org/go/libvirtxml"
 
@@ -30,22 +33,66 @@ type Clone struct {
 func target(r *pipeline.Run) string { return r.BuildVM + resetpoint.FullSuffix }
 
 func (c Clone) Check(r *pipeline.Run) error {
+	var srcs []cloneSource
 	for _, base := range c.Bases {
 		d, err := definition(r, base)
 		if err != nil {
 			return err
 		}
-		if _, err := sources(r.H, d); err != nil {
+		src, err := sources(r.H, d)
+		if err != nil {
 			return err
 		}
+		srcs = append(srcs, src)
 	}
 	t := target(r)
 	exists, err := requireShutOff(r.H, t)
-	if err != nil || !exists {
+	if err != nil {
 		return err
+	}
+	if !exists {
+		return checkLeftovers(r.H, srcs, t)
 	}
 	r.Ask(t + " exists and will be replaced. Everything in it is lost.")
 	return nil
+}
+
+// checkLeftovers refuses a volume that the clone name needs, when no domain
+// name exists: a removal that failed half-way leaves one, and the copy would
+// fail on it after the whole recipe ran.
+func checkLeftovers(h virt.Hypervisor, srcs []cloneSource, name string) error {
+	var left []poolVolume
+	for _, src := range srcs {
+		var needed []poolVolume
+		for i, disk := range src.disks {
+			needed = append(needed, poolVolume{disk.Pool, diskCopy(name, i, disk.Format)})
+		}
+		if src.nvram != nil && src.nvram.pool != "" {
+			needed = append(needed, poolVolume{src.nvram.pool, nvramCopy(name, src.nvramFormat)})
+		}
+		for _, v := range needed {
+			_, err := h.VolumeInfo(v.pool, v.name)
+			if err != nil && !failure.Is(err, failure.NotFound) {
+				return err
+			}
+			if err == nil && !slices.Contains(left, v) {
+				left = append(left, v)
+			}
+		}
+	}
+	if len(left) > 0 {
+		return failure.New(failure.Conflict, "there is no VM %s, but volumes with its name are left; %s", name, deleteHint(left))
+	}
+	return nil
+}
+
+// deleteHint is how the user deletes volumes that no VM has any more.
+func deleteHint(volumes []poolVolume) string {
+	var cmds []string
+	for _, v := range volumes {
+		cmds = append(cmds, fmt.Sprintf("virsh -c qemu:///system vol-delete --pool %s %s", v.pool, v.name))
+	}
+	return "delete them when you do not need them: " + strings.Join(cmds, "; ")
 }
 
 // definition is the definition of the build VM at the reset point base, or the
@@ -113,6 +160,9 @@ func (Clone) Run(r *pipeline.Run) error {
 		if err := RemoveClone(r.H, t); err != nil {
 			return err
 		}
+	}
+	if r.CloneWrites, err = virt.LastWrites(r.H, r.Domain); err != nil {
+		return err
 	}
 	r.Printf("Cloning %s to %s", r.Domain, t)
 	from, err := r.H.Domain(r.Domain)
@@ -205,24 +255,34 @@ func defineClone(h virt.Hypervisor, d *libvirtxml.Domain, name string, paths map
 	return err
 }
 
+// diskCopy is the volume name of the copy of disk i for the domain name.
+func diskCopy(name string, i int, format string) string {
+	if i > 0 {
+		name = fmt.Sprintf("%s-%d", name, i)
+	}
+	if format == "qcow2" {
+		return name + ".qcow2"
+	}
+	return name + ".img"
+}
+
+// nvramCopy is the volume name of the NVRAM copy for the domain name.
+func nvramCopy(name, format string) string {
+	if format == "qcow2" {
+		return name + "_VARS.qcow2"
+	}
+	return name + "_VARS.fd"
+}
+
 // copyDisks copies each disk to a new volume next to it and gives the path
 // per target, and each volume it created.
 func copyDisks(h virt.Hypervisor, disks []domxml.Disk, name string) (map[string]string, []poolVolume, error) {
 	paths := map[string]string{}
 	var created []poolVolume
 	for i, disk := range disks {
-		vol := name
-		if i > 0 {
-			vol = fmt.Sprintf("%s-%d", name, i)
-		}
-		format := disk.Format
+		vol, format := diskCopy(name, i, disk.Format), disk.Format
 		if format == "" {
 			format = "raw"
-		}
-		if format == "qcow2" {
-			vol += ".qcow2"
-		} else {
-			vol += ".img"
 		}
 		info, err := h.VolumeInfo(disk.Pool, disk.Volume)
 		if err != nil {
@@ -249,10 +309,7 @@ func copyNVRAM(h virt.Hypervisor, src cloneSource, name string, created []poolVo
 	if format == "" {
 		format = "raw"
 	}
-	copyName := name + "_VARS.fd"
-	if format == "qcow2" {
-		copyName = name + "_VARS.qcow2"
-	}
+	copyName := nvramCopy(name, format)
 	v, err := h.CreateVolumeFrom(src.nvram.pool, domxml.Volume(copyName, 0, format), src.nvram.pool, src.nvram.name)
 	if err != nil {
 		return "", created, err
@@ -266,7 +323,9 @@ func copyNVRAM(h virt.Hypervisor, src cloneSource, name string, created []poolVo
 // driver, whose pool then still holds the name, and the copy of the new
 // clone's NVRAM under that name fails. Only an NVRAM no pool can list goes
 // with the undefine; a pool error stops the removal. A network disk stays: a
-// clone of an older werft shares it with the build VM.
+// clone of an older werft shares it with the build VM. libvirt lets a running
+// domain run on after the undefine, so the volumes of a clone that started
+// meanwhile stay. The error names every volume that is left.
 func RemoveClone(h virt.Hypervisor, name string) error {
 	d, err := inactive(h, name)
 	if err != nil {
@@ -299,10 +358,18 @@ func RemoveClone(h virt.Hypervisor, name string) error {
 	if err := h.UndefineDomain(name, flags); err != nil {
 		return err
 	}
+	if _, err := h.DomainState(name); !failure.Is(err, failure.NotFound) {
+		return failure.New(failure.Conflict, "%s was started while werft removed it; it runs until its shutdown, and its volumes stay; after that, %s", name, deleteHint(volumes))
+	}
+	var left []poolVolume
+	var errs []error
 	for _, v := range volumes {
 		if err := h.DeleteVolume(v.pool, v.name); err != nil && !failure.Is(err, failure.NotFound) {
-			return err
+			left, errs = append(left, v), append(errs, err)
 		}
+	}
+	if len(left) > 0 {
+		return failure.Wrap(failure.KindOf(errs[0]), errors.Join(errs...), "%s is removed, but volumes of it are left; %s", name, deleteHint(left))
 	}
 	return nil
 }

@@ -71,7 +71,7 @@ func (c *cli) cmdSeal(args []string) error {
 		}
 	}
 	question := fmt.Sprintf("Seal resets %s to '%s'. Everything written since is lost. Seal it?", name, label)
-	if s.Tier == image.Full {
+	if s.DeletesBuildVM {
 		question = fmt.Sprintf("Seal resets %s to '%s', and deletes %s with all its reset points once the stock image is made. Seal it?", name, label, name)
 	}
 	if err := c.confirm(yes, question); err != nil {
