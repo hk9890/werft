@@ -196,6 +196,7 @@ func TestRebootCommand(t *testing.T) {
 	}{
 		{[]string{"--json", "reboot", "abc123"}, "asked\noff\n"},
 		{[]string{"--json", "reboot", "abc123", "--force"}, "off\n"},
+		{[]string{"--json", "reboot", "abc123", "-f"}, "off\n"},
 	} {
 		_ = os.Remove(log)
 		lh.fake.SetState(name, virt.StateRunning)

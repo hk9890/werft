@@ -24,7 +24,7 @@ func TestLifecycleLive(t *testing.T) {
 	livetest.Must(t, h.SetDomainDescription(g.Name, domxml.LUKSMarker), "set LUKS marker")
 
 	e := listEntry(t, g.Name)
-	if e["state"] != "shut off" || e["reset_points"] != float64(1) || e["luks"] != true ||
+	if e["state"] != "shut off" || e["reset_point_count"] != float64(1) || e["luks"] != true ||
 		e["size_bytes"] != float64(10<<30) || e["used_bytes"] == nil || e["address"] != "" {
 		t.Errorf("list entry of the shut-off domain = %v", e)
 	}

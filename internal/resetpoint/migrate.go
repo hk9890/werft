@@ -58,7 +58,7 @@ func PlanMigration(h virt.Hypervisor, domain string) (*Migration, error) {
 	}
 	m := &Migration{Domain: domain, def: d, nvramPath: nv.Path}
 	if m.nvramPool, m.rawNVRAM, err = virt.FindNVRAM(h, nv.Path); err != nil {
-		return nil, failure.Wrap(failure.Unsupported, err, "the NVRAM %s of %s is in no storage pool, and werft changes files only through one", nv.Path, domain)
+		return nil, failure.Wrap(failure.KindOf(err), err, "the NVRAM %s of %s is in no storage pool, and werft changes files only through one", nv.Path, domain)
 	}
 	return m, nil
 }

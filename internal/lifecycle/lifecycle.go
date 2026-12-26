@@ -41,7 +41,7 @@ type Entry struct {
 	State       string  `json:"state"`
 	Used        *uint64 `json:"used_bytes"`
 	Size        *uint64 `json:"size_bytes"`
-	ResetPoints int     `json:"reset_points"`
+	ResetPoints int     `json:"reset_point_count"`
 	LUKS        bool    `json:"luks"`
 	Address     string  `json:"address"`
 	Lease       bool    `json:"lease"`

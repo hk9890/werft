@@ -104,7 +104,9 @@ func (c *cli) cmdRun(args []string) error {
 
 func (c *cli) cmdReboot(args []string) error {
 	fs := flag.NewFlagSet("reboot", flag.ContinueOnError)
-	force := fs.Bool("force", false, "do not wait for what blocks the shutdown, such as a package installation")
+	var force bool
+	fs.BoolVar(&force, "force", false, "do not wait for what blocks the shutdown, such as a package installation")
+	fs.BoolVar(&force, "f", false, "short for --force")
 	ids, err := c.idAndFlags(fs, "reboot", args, 1, "one lease id")
 	if err != nil {
 		return err
@@ -120,7 +122,7 @@ func (c *cli) cmdReboot(args []string) error {
 	defer done()
 	defer interruptible(&e)()
 	e.Families = cfg.Families
-	l, err := lease.Reboot(e, ids[0], *force)
+	l, err := lease.Reboot(e, ids[0], force)
 	if err != nil {
 		return err
 	}
