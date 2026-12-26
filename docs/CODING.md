@@ -61,8 +61,7 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   `internal/image/catalog.go`. They refuse a file with keys this werft does not know. A command that
   deletes or reverts before it writes the catalog calls `image.Writable` first, before any
   question or secret read (model: `Seal.Run` in `internal/image/seal.go`).
-- **Recipes**: the step tests load `internal/steps/testdata/setup/recipe.toml`, a full recipe with
-  generic values. When a change makes an existing recipe fail to load or run differently:
+- **Recipes**: when a change makes an existing recipe fail to load or run differently:
   - Say in the PR body what a recipe owner must change.
   - Check `~/.config/werft/config.toml` and the recipes it names, on this machine and on other
     machines you know, for a follow-up they need.
