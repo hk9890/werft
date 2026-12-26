@@ -574,10 +574,7 @@ func TestSealRefusesAGuestOfTwoFamilies(t *testing.T) {
 // TestSealFullTier seals the clean reset point of a -full build VM: the
 // record has the image without -full and the tier full.
 func TestSealFullTier(t *testing.T) {
-	f := worldOf(t, buildVM)
-	_, err := f.DefineDomain(strings.Replace(buildVM, "<name>vm</name>", "<name>vm-full</name>", 1))
-	must(t, err)
-	must(t, f.CreateSnapshot("vm-full", "clean", ""))
+	f := fullWorld(t)
 	e := env(t, f, &shell{f: f})
 	s, err := image.Plan(f, "vm-full", "clean")
 	must(t, err)
@@ -592,6 +589,168 @@ func TestSealFullTier(t *testing.T) {
 	}
 	if _, err := image.Plan(f, "vm-full", "provision-base"); !failure.Is(err, failure.Usage) {
 		t.Errorf("Plan of provision-base on vm-full = %v, want usage", err)
+	}
+}
+
+// fullWorld is world with the -full build VM vm-full on volumes of its own,
+// with the reset point clean.
+func fullWorld(t *testing.T) *virttest.Fake {
+	t.Helper()
+	f := world(t)
+	_, err := f.CreateVolume("default", "<volume><name>vm-full.qcow2</name><capacity unit='G'>20</capacity></volume>")
+	must(t, err)
+	_, err = f.CreateVolume("nvram", "<volume><name>vm-full_VARS.qcow2</name><capacity>0</capacity></volume>")
+	must(t, err)
+	_, err = f.DefineDomain(strings.NewReplacer("<name>vm</name>", "<name>vm-full</name>", "/vm.qcow2", "/vm-full.qcow2",
+		"/vm_VARS.qcow2", "/vm-full_VARS.qcow2", "52:54:00:00:00:01", "52:54:00:00:00:02").Replace(buildVM))
+	must(t, err)
+	must(t, f.CreateSnapshot("vm-full", "clean", ""))
+	return f
+}
+
+// fullLeft is what is left of vm-full: its domain and its volumes.
+func fullLeft(t *testing.T, f *virttest.Fake) []string {
+	t.Helper()
+	var left []string
+	if _, err := f.Domain("vm-full"); err == nil {
+		left = append(left, "domain")
+	}
+	for _, pool := range []string{"default", "nvram"} {
+		names, err := f.Volumes(pool)
+		must(t, err)
+		for _, n := range names {
+			if strings.HasPrefix(n, "vm-full") {
+				left = append(left, n)
+			}
+		}
+	}
+	return left
+}
+
+// TestSealDeletesTheFullBuildVM: the -full build VM goes only after the record
+// of the stock version is written, and a plain seal deletes no build VM.
+func TestSealDeletesTheFullBuildVM(t *testing.T) {
+	f := fullWorld(t)
+	e := env(t, f, &shell{f: f})
+	h := &undefineHook{Fake: f, domain: "vm-full", hook: func() {
+		if records, err := image.Load(e.Catalog); err != nil || len(records) != 1 {
+			t.Errorf("vm-full goes with %d records in the catalog, %v; want the new one", len(records), err)
+		}
+	}}
+	e.H = h
+	s, err := image.Plan(f, "vm-full", "clean")
+	must(t, err)
+	rec, err := s.Run(e)
+	must(t, err)
+	if left := fullLeft(t, f); len(left) != 0 || !h.called {
+		t.Errorf("left of vm-full after its seal: %q", left)
+	}
+	if names, _ := f.Volumes("werft"); !slices.Contains(names, rec.Disk) || !slices.Contains(names, rec.NVRAM) {
+		t.Errorf("stock volumes = %q", names)
+	}
+
+	s, err = image.Plan(f, "vm", "provision-base")
+	must(t, err)
+	_, err = s.Run(e)
+	must(t, err)
+	if _, err := f.Domain("vm"); err != nil {
+		t.Errorf("the plain seal deleted its build VM: %v", err)
+	}
+}
+
+// undefineHook calls hook before the undefine of domain.
+type undefineHook struct {
+	*virttest.Fake
+	domain string
+	hook   func()
+	called bool
+}
+
+func (u *undefineHook) UndefineDomain(name string, flags virt.UndefineFlags) error {
+	if name == u.domain {
+		u.called = true
+		u.hook()
+	}
+	return u.Fake.UndefineDomain(name, flags)
+}
+
+func TestFailedSealKeepsTheFullBuildVM(t *testing.T) {
+	tests := map[string]func(f *virttest.Fake, e *image.Env){
+		"seal script": func(f *virttest.Fake, e *image.Env) {
+			e.Shell = &shell{f: f, sealErr: &guest.ExitError{Code: 1}}
+		},
+		"catalog lock": func(_ *virttest.Fake, e *image.Env) {
+			calls := 0
+			e.Global = func() (func(), error) {
+				if calls++; calls > 1 {
+					return nil, failure.New(failure.Conflict, "locked")
+				}
+				return func() {}, nil
+			}
+		},
+	}
+	for name, breakIt := range tests {
+		t.Run(name, func(t *testing.T) {
+			f := fullWorld(t)
+			e := env(t, f, &shell{f: f})
+			breakIt(f, &e)
+			s, err := image.Plan(f, "vm-full", "clean")
+			must(t, err)
+			if _, err := s.Run(e); err == nil {
+				t.Fatal("the seal passed")
+			}
+			if left := fullLeft(t, f); len(left) != 3 {
+				t.Errorf("left of vm-full after a failed seal: %q, want the domain and both volumes", left)
+			}
+		})
+	}
+}
+
+// startsBuildVM starts vm-full during the seal, as virt-manager can.
+type startsBuildVM struct{ shell }
+
+func (s *startsBuildVM) Run(ctx context.Context, addr guest.Addr, cmd string, in io.Reader, stdout, stderr io.Writer) error {
+	err := s.shell.Run(ctx, addr, cmd, in, stdout, stderr)
+	if strings.HasPrefix(cmd, "sh -c") {
+		s.f.SetState("vm-full", virt.StateRunning)
+	}
+	return err
+}
+
+// TestSealSucceedsWhenTheFullBuildVMStays: the stock image is complete, so a
+// -full build VM that cannot be deleted is a warning.
+func TestSealSucceedsWhenTheFullBuildVMStays(t *testing.T) {
+	tests := []struct {
+		name string
+		sh   func(f *virttest.Fake) guest.Shell
+		fail bool
+		left int
+		want string
+	}{
+		{"started during the seal", func(f *virttest.Fake) guest.Shell { return &startsBuildVM{shell{f: f}} }, false, 3, "it is running"},
+		{"volume delete fails", func(f *virttest.Fake) guest.Shell { return &shell{f: f} }, true, 2, "pool busy"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := fullWorld(t)
+			if tt.fail {
+				f.FailOn("DeleteVolume default vm-full.qcow2", failure.New(failure.Failed, "pool busy"))
+			}
+			var out bytes.Buffer
+			e := env(t, f, tt.sh(f))
+			e.Out = &out
+			s, err := image.Plan(f, "vm-full", "clean")
+			must(t, err)
+			if _, err := s.Run(e); err != nil {
+				t.Fatalf("Run = %v, want a sealed image", err)
+			}
+			if records, _ := image.Load(e.Catalog); len(records) != 1 {
+				t.Errorf("catalog = %+v, want the new record", records)
+			}
+			if left := fullLeft(t, f); len(left) != tt.left || !strings.Contains(out.String(), "warning: ") || !strings.Contains(out.String(), tt.want) {
+				t.Errorf("left %q, output:\n%s", left, out.String())
+			}
+		})
 	}
 }
 

@@ -55,6 +55,8 @@ The VM keeps its current state and has no reset point after. Take one with `werf
 ## Provision
 
 `werft provision` runs a [recipe](recipes.md) on a build VM and keeps the result as `<name>-full`.
+The build VM then goes back to the reset point that the recipe starts from, which frees the disk
+space of the run.
 
 ```sh
 werft prepare ubuntu-26-04                   # once: werft key and your own key (user_key), hostname, provision-base
@@ -71,6 +73,8 @@ werft provision ubuntu-26-04 ubuntu-24-04 omarchy-4-0    # several build VMs, on
 - werft removes a temporary change that a step makes in the VM, such as passwordless sudo or autologin,
   on success and on failure. A VM that is off or does not answer on SSH keeps the change; werft then
   prints a warning or fails, and says what is left.
+- A build VM that werft cannot reset after the run, such as one you started meanwhile, keeps its
+  state. werft prints a warning, and the result is complete.
 - A run that fails leaves the VM running and prints the SSH command and the path of the log.
 - When the wait for SSH times out, the error ends with what the last `ssh` try printed, if it printed
   something. `Permission denied` there means that the VM refused the werft key.
@@ -98,12 +102,15 @@ A stock image is a sealed copy of a reset point. [Leases](leases.md) start from 
 
 ```sh
 werft seal ubuntu-26-04 provision-base       # reset to provision-base, seal a copy as the plain tier; asks first
-werft seal ubuntu-26-04-full clean           # reset to clean, seal a copy as the full tier of ubuntu-26-04; asks first
+werft seal ubuntu-26-04-full clean           # reset to clean, seal a copy as the full tier of ubuntu-26-04, then delete ubuntu-26-04-full; asks first
 werft images                                 # every stock version: image, tier, version, date
 werft images --prune                         # delete the old versions that no lease uses; asks first
 ```
 
 - `seal` resets the build VM, so the VM loses what it wrote since the label.
+- After the seal of a `-full` build VM, `seal` deletes that VM with its reset points: the stock image
+  holds the same disk. To use the result, take a lease with `--tier full`. To seal it again, run
+  `werft provision` first. A seal that fails keeps the VM.
 - `seal` needs a VM with one writable disk and UEFI firmware.
 - `seal` removes every werft key from the image: the key of the
   [state directory](configuration.md#where-werft-keeps-state), and each key with the comment `werft`. It
@@ -132,5 +139,5 @@ werft stop ubuntu-26-04
 werft snapshot --replace ubuntu-26-04 provision-base   # asks first
 werft seal ubuntu-26-04 provision-base       # new plain version
 werft provision ubuntu-26-04                 # new ubuntu-26-04-full with the reset point clean
-werft seal ubuntu-26-04-full clean           # new full version
+werft seal ubuntu-26-04-full clean           # new full version; deletes ubuntu-26-04-full
 ```

@@ -110,7 +110,7 @@ func (Clone) Run(r *pipeline.Run) error {
 	}
 	if exists {
 		r.Printf("Removing the old %s", t)
-		if err := removeClone(r.H, t); err != nil {
+		if err := RemoveClone(r.H, t); err != nil {
 			return err
 		}
 	}
@@ -260,14 +260,14 @@ func copyNVRAM(h virt.Hypervisor, src cloneSource, name string, created []poolVo
 	return v.Path, append(created, poolVolume{src.nvram.pool, copyName}), nil
 }
 
-// removeClone undefines the shut-off clone with its reset points, and
+// RemoveClone undefines the shut-off clone with its reset points, and
 // deletes its own disk and NVRAM volumes. An NVRAM in a pool goes through the storage API: an
 // undefine that deletes it unlinks the file behind the back of the storage
 // driver, whose pool then still holds the name, and the copy of the new
 // clone's NVRAM under that name fails. Only an NVRAM no pool can list goes
 // with the undefine; a pool error stops the removal. A network disk stays: a
 // clone of an older werft shares it with the build VM.
-func removeClone(h virt.Hypervisor, name string) error {
+func RemoveClone(h virt.Hypervisor, name string) error {
 	d, err := inactive(h, name)
 	if err != nil {
 		return err

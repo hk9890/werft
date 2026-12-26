@@ -205,7 +205,11 @@ func Start(e Env, rec image.Record, o Options) (l Lease, err error) {
 		return Lease{}, err
 	}
 	if rec.Domain == "" {
-		return Lease{}, failure.New(failure.Unsupported, "%s has no domain definition for leases; seal %s again", rec.Name, rec.Source)
+		again := "seal " + rec.Source + " again"
+		if rec.Tier == image.Full {
+			again = "run werft provision " + rec.Image + ", then " + again
+		}
+		return Lease{}, failure.New(failure.Unsupported, "%s has no domain definition for leases; %s", rec.Name, again)
 	}
 	tmpl, err := domxml.Parse(rec.Domain)
 	if err != nil {

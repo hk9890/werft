@@ -86,6 +86,23 @@ func TestStart(t *testing.T) {
 	}
 }
 
+// TestStartWithoutADefinitionNamesTheRemedy: the -full build VM is gone after
+// its seal, so the full tier needs a provision before the new seal.
+func TestStartWithoutADefinitionNamesTheRemedy(t *testing.T) {
+	plain, full := record(), record()
+	full.Tier, full.Source = image.Full, "vm-full"
+	for want, rec := range map[string]image.Record{
+		"leases; seal vm again":                                   plain,
+		"leases; run werft provision vm, then seal vm-full again": full,
+	} {
+		rec.Domain = ""
+		_, err := lease.Start(env(t, world(t), &shell{up: true}), rec, lease.Options{Owner: "agent"})
+		if !failure.Is(err, failure.Unsupported) || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("Start of the %s tier = %v, want unsupported that ends with %q", rec.Tier, err, want)
+		}
+	}
+}
+
 // TestStartWithOptions: memory and vCPUs reach the domain definition, and
 // the lifetime reaches the expiry and its metadata.
 func TestStartWithOptions(t *testing.T) {

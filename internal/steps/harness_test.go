@@ -26,6 +26,7 @@ import (
 	"github.com/hk9890/werft/internal/recipe"
 	"github.com/hk9890/werft/internal/resetpoint"
 	"github.com/hk9890/werft/internal/secret"
+	"github.com/hk9890/werft/internal/steps"
 	"github.com/hk9890/werft/internal/virt"
 	"github.com/hk9890/werft/internal/virttest"
 )
@@ -162,6 +163,11 @@ func (w *world) omarchy() {
 	must(w.t, png.Encode(&buf, img))
 	w.screen = buf.Bytes()
 	w.fake.SetScreenshot(vm, "image/png", w.screen)
+}
+
+func (w *world) provision(rec *recipe.Recipe, yes bool) (*pipeline.Run, error) {
+	r := w.newRun(yes)
+	return r, steps.Provision(r, rec)
 }
 
 func (w *world) run(entries []pipeline.Entry, yes bool) (*pipeline.Run, error) {

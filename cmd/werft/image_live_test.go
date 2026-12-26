@@ -234,7 +234,8 @@ func leaseOf(t *testing.T, h *libvirt.Adapter, name, disk, nvram string) *livete
 // leases the full tier. The lease must reach SSH with a new machine-id and
 // hold what the -full domain had at clean. Control: a file written after
 // clean is not in the lease, provision-base of the -full domain is refused,
-// and the image has no plain tier.
+// and the image has no plain tier. The seal deletes the -full domain and its
+// volumes, and the lease then runs without them.
 func TestSealFullLive(t *testing.T) {
 	isolate(t)
 	h := livetest.Connect(t)
@@ -275,6 +276,14 @@ func TestSealFullLive(t *testing.T) {
 	images := werftList(t, "images")
 	if len(images) != 1 || images[0]["name"] != stock || images[0]["image"] != img || images[0]["tier"] != "full" {
 		t.Errorf("images = %v", images)
+	}
+	if _, err := h.Domain(src.Name); !failure.Is(err, failure.NotFound) {
+		t.Errorf("%s is left after its seal: %v", src.Name, err)
+	}
+	for _, v := range []string{src.DiskVolume(), src.VarsVolume()} {
+		if _, err := h.VolumeInfo(livetest.Pool, v); !failure.Is(err, failure.NotFound) {
+			t.Errorf("volume %s is left after the seal: %v", v, err)
+		}
 	}
 
 	werftJSON(t, 3, "lease", img)
