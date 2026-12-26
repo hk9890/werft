@@ -25,7 +25,7 @@ jobs:
           persist-credentials: false
       # Fails in seconds on a tag without a CHANGELOG.md section.
       - run: scripts/release-notes "$GITHUB_REF_NAME" > /dev/null
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       # TestZshCompletes drives the completion script in zsh.
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends zsh
       - run: mise run quality
@@ -43,7 +43,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # Go and GoReleaser at the versions .mise.toml pins; nothing else.
-      - uses: jdx/mise-action@ea69a564b0fc6275e517b0f8e00bb1c5cb3cbedd # v5.6.1
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           install_args: go goreleaser
       # The binary, not only the action, is pinned: cosign 3.x signs into one
