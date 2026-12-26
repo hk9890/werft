@@ -61,9 +61,12 @@ mise run werft -- <command>     # build, then run in your shell's directory; ver
   `internal/image/catalog.go`. They refuse a file with keys this werft does not know. A command that
   deletes or reverts before it writes the catalog calls `image.Writable` first, before any
   question or secret read (model: `Seal.Run` in `internal/image/seal.go`).
-- **Setup recipe**: the step tests load `internal/steps/testdata/setup/recipe.toml`, a copy of
-  `tests/werft/recipe.toml` of the setup repo with generic values. A change to a step or a key
-  that the setup recipe uses needs a setup PR too.
+- **Recipes**: the step tests load `internal/steps/testdata/setup/recipe.toml`, a full recipe with
+  generic values. When a change makes an existing recipe fail to load or run differently:
+  - Say in the PR body what a recipe owner must change.
+  - Check `~/.config/werft/config.toml` and the recipes it names, on this machine and on other
+    machines you know, for a follow-up they need.
+  - Leave a PR in another repository to an agent there. You may start that agent; tell the user.
 - **Generic values**: where a test, fixture or doc needs a stand-in for the owner's own setup,
   use the login `tester`, the stick label `KEYSTICK`, the `pass` entry `werft/guest-password` and
   URLs under `github.com/example/`, never the owner's real login, stick label, `pass` entry or

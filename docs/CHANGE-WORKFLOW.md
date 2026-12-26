@@ -30,16 +30,19 @@ Call the Skill tool with `commit-commands:commit-push-pr` for the standard flow.
 **Local delta:**
 
 1. Open the PR against `main` with `gh pr create`.
-2. Run `gh pr checks --watch` and fix every red check before the merge.
-3. Merge with `gh pr merge --merge`. The history keeps merge commits; use no squash and no rebase.
+2. Review the PR against [REVIEWING.md](REVIEWING.md): call the Skill tool with
+   `worktree-flow:worktree-review` and the PR number. Only a PR on the
+   [skip list](REVIEWING.md#skip-list) merges without this step.
+3. Run `gh pr checks --watch` and fix every red check before the merge.
+4. Merge with `gh pr merge --merge`. The history keeps merge commits; use no squash and no rebase.
    Do not add `--delete-branch` from a worktree: it switches to `main`, which the main checkout
    holds.
-4. Check that nothing is lost: `git status --short` prints nothing, and `git rev-parse HEAD` prints
+5. Check that nothing is lost: `git status --short` prints nothing, and `git rev-parse HEAD` prints
    what `gh pr view <pr> --json headRefOid -q .headRefOid` prints. Then leave and remove the worktree
    with `ExitWorktree`, `action: "remove"`, `discard_changes: true`. Without the flag it refuses after
    the merge, because the branch holds commits that the start commit of the session lacks.
-5. Run `git pull --ff-only` in the main checkout, then `git push origin --delete <branch>`.
-6. Close the issue after the PR merges.
+6. Run `git pull --ff-only` in the main checkout, then `git push origin --delete <branch>`.
+7. Close the issue after the PR merges.
 
 ## Session close
 
